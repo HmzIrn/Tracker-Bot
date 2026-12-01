@@ -2,6 +2,124 @@
 
 All notable changes and verification outcomes are documented in this file.
 
+## [Milestone 16] - 2026-12-01: Module 1 — Map Validator, AMCL Readiness Gate & Goal Gating
+
+### Added & Modified Files
+- **`src/custom_navigation/custom_navigation/map_validator.py`**:
+  - Added `validate_map_yaml()` verifying map YAML existence/syntax, referenced `.pgm`/`.png` existence and non-zero size, positive `resolution`, and 3-element `origin`.
+- **`src/custom_navigation/custom_navigation/localization_gate.py` (`bringup_gate_node`)**:
+  - Added `LocalizationGateCore` state machine (`checking_map`, `starting_localization`, `awaiting_initial_pose`, `localized`, `mapping`, `failed`) and `BringupGateNode` ROS 2 node.
+  - Publishes latched `/localization_state` (`String`), `/localization_ready` (`Bool`), and `/localization_error` (`String`), and automatically seeds a stamped `/initialpose` at `(6.2, 6.0, 0.0)` when `auto_initial_pose:=true` and sensors/TF/map are live.
+- **`src/custom_navigation/custom_navigation/planner_node.py` & `config/nav_params.yaml`**:
+  - Added `require_localized: true` gating on `/localization_ready` and map-frame pose (`/amcl_pose` or `map -> base_footprint` TF); disables `/odom`-only fallback and defers goals (`awaiting_localization`) until AMCL is fresh (`<= 3.0 s`).
+- **`src/custom_navigation/launch/custom_nav.launch.py`, `CMakeLists.txt`, & `surveillance_sim/launch/robot_mapping.launch.py`**:
+  - Installed `bringup_gate_node` and wired `map_yaml`, `nav_mode`, `auto_initial_pose`, `initial_x`, `initial_y`, and `initial_yaw`.
+
+### Verification
+- `colcon build --symlink-install`: **passed** in both `~/wahab_ros_work` and `Surveillance_Tracker_Bot/ros2_ws`.
+- `pytest -q`: **99 passed in 25.81s** (including `test_map_validator_accepts_sim_world_and_rejects_broken_maps` and `test_localization_gate_state_machine`).
+- Live headless E2E check: `scan_frame=base_scan`, `odom=('odom', 'base_footprint')`, `state=localized`, `ready=True`, `planned=1`.
+
+## [Milestone 15] - 2026-11-30: Complete AMCL Config, Onboard TB3 RGB Camera, Multi-View RViz, & Dynamic Replanning
+
+### Added & Modified Files
+- **AMCL Localization (`src/surveillance_sim/config/amcl_params.yaml`, `launch/robot_mapping.launch.py`)**:
+  - Added dedicated `amcl_params.yaml` configured for TurtleBot3 Waffle (`DifferentialMotionModel`, `base_frame_id: base_footprint`, `odom_frame_id: odom`, `global_frame_id: map`, `scan_topic: /scan`, `set_initial_pose: true` at `(6.2, 6.0, 0.0)`).
+  - Wired `amcl_params_file` into `robot_mapping.launch.py` (`localization_launch.py`). Note: `yaml_filename` is intentionally omitted from `amcl_params.yaml` so `localization_launch.py` injects `map:=...` (`sim_world.yaml`) cleanly.
+- **TurtleBot3 Onboard RGB Camera (`src/surveillance_sim/urdf/gz_waffle.sdf.xacro`, `config/tb3_bridge.yaml`)**:
+  - Added local `gz_waffle.sdf.xacro` with an RGB `<sensor name="tb3_rgb_camera" type="camera">` (`640x480`, `10 Hz`, `1.047 rad` HFOV) publishing `/tb3_camera/image_raw`, bridged alongside `/tb3_camera/camera_info` in `tb3_bridge.yaml`.
+- **Multi-View RViz2 (`src/surveillance_sim/rviz/mapping.rviz`)**:
+  - Added `AMCL ParticleCloud` (`/particle_cloud`), `AMCL Pose` (`/amcl_pose`), and 3 live camera displays: `OverheadCamera (Upper View)` (`/surveillance_camera/image_raw`), `CornerCamera (Main View)` (`/corner_camera/image_raw`), and `TurtleBotCamera (Onboard Live)` (`/tb3_camera/image_raw`).
+- **Dynamic Replanning & Human Standoff (`src/custom_navigation/custom_navigation/planner_node.py`, `controllers.py`, `config/nav_params.yaml`)**:
+  - Added `compute_standoff_goal` (`approach_standoff_m: 0.75`) so the robot stops safely `0.75 m` in front of a static (`Staying`) human facing them instead of colliding.
+  - Added periodic/map-change dynamic replanning (`replan_interval_sec: 2.0`, `replan_deviation_m: 0.45`) and automatic path updates whenever a new `/goal_pose` arrives (e.g., if the human moves and becomes `Staying` at a new spot).
+  - Updated `controllers.py` to report `reached` cleanly when at standoff distance in front of the human.
+
+### Verification
+- `colcon build --symlink-install` passed in both `~/wahab_ros_work` and `Surveillance_Tracker_Bot/ros2_ws`.
+- `pytest -q` in `Surveillance_Tracker_Bot/ros2_ws`: **93 passed in 29.20s**.
+- Live headless E2E verification (`surveillance_world.launch.py headless:=true bridge_clock:=true robot:=true localization:=true nav:=true`):
+  - `map_server` loaded `sim_world.yaml` and `amcl` published `/amcl_pose`.
+  - All 3 camera streams published live frames (`overhead: 203`, `corner: 68`, `tb3: 84`).
+  - Dual-goal navigation (`Goal 1` + `Goal 2` dynamic replan) produced `planned=3`, `smoothed=3`, `cmds=226`, `moved=1.295m`.
+
+## [Milestone 14] - 2026-11-29: Fix Flutter EXE Gazebo Launcher & TurtleBot3 Visibility
+
+### Root Cause
+- The pre-built Flutter Windows dashboard (`gui/surveillance_app.exe`, compiled Dart in `gui/data/app.so`) generates and overwrites launcher scripts in WSL `~/ros2_launcher/*.sh` on every start.
+- Its **Gazebo** card executes `ros2 launch turtlebot3_gazebo turtlebot3_world.launch.py`, which launched the **stock TurtleBot3 world** (`turtlebot3_world.world`) instead of `surveillance_sim`'s `surveillance_world.launch.py` (`surveillance_world.sdf`, overhead/corner cameras, animated actor, and TurtleBot3 Waffle).
+- Additionally, `surveillance_app.exe` requires its adjacent `flutter_windows.dll`, `record_windows_plugin.dll`, and `data/` directory inside `Surveillance_Tracker_Bot/gui/` (verified 30/30 files intact).
+
+### Fixed
+- **Overlay Launch Override (`~/wahab_ros_work/src/turtlebot3_simulations/turtlebot3_gazebo/launch/turtlebot3_world.launch.py`)**:
+  - Replaced `turtlebot3_world.launch.py` in the `~/wahab_ros_work` overlay workspace to redirect to `surveillance_sim/launch/surveillance_world.launch.py` with `robot:=true`, `bridge_clock:=true`, `slam:=false`, `rviz:=false`, `localization:=false`, `nav:=false`, `rosbridge:=false`, `yolo:=false`.
+  - Because `~/wahab_ros_work` is sourced after `/opt/ros/jazzy/setup.bash` by the Flutter app's `~/ros2_launcher/gazebo.sh`, `ros2 pkg prefix turtlebot3_gazebo` resolves to `/home/harry/wahab_ros_work/install/turtlebot3_gazebo` and spawns TurtleBot3 Waffle inside the surveillance world whenever the **Gazebo** card is clicked.
+- **Automated Sync (`scripts/install_nav_to_wsl.sh`)**:
+  - Updated `install_nav_to_wsl.sh` to automatically apply the `turtlebot3_world.launch.py` override, rebuild `surveillance_sim`, `vision_perception`, `custom_navigation`, and `turtlebot3_gazebo`, and verify the `~/wahab_ros_work` overlay prefix.
+- **Documentation (`ros2_ws/context.md`, `ros2_ws/changelog.md`)**:
+  - Rewrote `ros2_ws/context.md` with the complete merged architecture, Flutter app launcher card-to-command mapping, `turtlebot3_gazebo` override mechanism, topic contracts, WSL environment state, and handoff commitments for future LLM sessions.
+
+### Verification
+- `colcon build --symlink-install --packages-select turtlebot3_gazebo surveillance_sim` in `~/wahab_ros_work`: **passed**.
+- `ros2 pkg prefix turtlebot3_gazebo` resolved to `/home/harry/wahab_ros_work/install/turtlebot3_gazebo`.
+- `ros2 launch turtlebot3_gazebo turtlebot3_world.launch.py --print-description` resolved cleanly to `surveillance_world.launch.py`.
+- `gui/surveillance_app.exe` startup smoke test: launched from `gui/`, `Running: True, Responding: True`.
+
+## [Milestone 13] - 2026-11-28: Merged Tracker-Bot + Flutter GUI + Custom Navigation Stack
+
+### Added & Modified Files
+- **Merged Workspace Root (`Surveillance_Tracker_Bot/`)**:
+  - Combined `Tracker-Bot` ROS 2 workspace (`ros2_ws/`), pre-built Flutter Windows dashboard (`gui/` from `IoT Project Hamza\Release`), FastAPI/PostgreSQL & AI Commander backends (`backend/`), unified `launch_project.ps1`, and WSL sync/backend setup helpers (`scripts/sync_wsl_workspace.ps1`, `scripts/install_nav_to_wsl.sh`, `scripts/setup_backend_wsl.sh`).
+- **Static World Map (`ros2_ws/maps/sim_world.{pgm,yaml}` & `src/surveillance_sim/maps/`)**:
+  - Added deterministic SDF-to-PGM generator `ros2_ws/scripts/generate_sim_map.py` and generated a `340x340` (`0.05 m/cell`, `origin: [-8.5, -8.5, 0.0]`) occupancy map matching all walls, `pillar_nw`, `pillar_ne`, `crate_sw`, and `crate_se` in `surveillance_world.sdf` (`6816` occupied cells, `98160` free cells).
+- **Custom Path Planning & Following Package (`ros2_ws/src/custom_navigation/`)**:
+  - `grid_map.py`: Dynamic `/map` `OccupancyGrid` loader with circular Euclidean obstacle dilation, distance-transform clearance field, and BFS nearest-free cell snapping.
+  - `astar.py`: 8-connected A* planner (`octile_distance` heuristic, diagonal corner-cut guard, clearance bias).
+  - `pruner.py`: Conservative supercover Bresenham Line-of-Sight greedy waypoint pruner.
+  - `bspline_smoother.py`: Arc-length parameterized `CubicSpline` smoother with corner helper subdivision and collision-safe linear blending.
+  - `controllers.py`: Dual-mode `SmartPathControllerCore` implementing MIL-validated Adaptive Pure-Pursuit + heading PID (`hybrid`, default) and constrained SLSQP unicycle receding-horizon MPC (`mpc`), with in-place turn alignment and front `/scan` shield.
+  - ROS 2 executables (`CMakeLists.txt` + `package.xml`): `planner_node`, `smoother_node`, `tb3_mpc_controller`, plus `launch/custom_nav.launch.py` and `config/nav_params.yaml`.
+- **Simulation, Localization, RViz & Launch Wiring**:
+  - Updated `src/surveillance_sim/CMakeLists.txt` to install `maps/`.
+  - Updated `src/surveillance_sim/launch/robot_mapping.launch.py` and `surveillance_world.launch.py` with opt-in `localization` (`nav2_bringup/localization_launch.py` on `sim_world.yaml`), `nav` (`custom_navigation/custom_nav.launch.py`), `controller_mode` (`hybrid`/`mpc`), and `rosbridge` (`rosbridge_server/rosbridge_websocket`) arguments.
+  - Updated `src/surveillance_sim/rviz/mapping.rviz` to visualize `/planned_path` (cyan) and `/smoothed_path` (green).
+  - Extended `ros2_ws/run_sim.ps1` with `nav`, `full`, and `test` tasks.
+
+## [Milestone 12] - 2026-11-28: TurtleBot3 Waffle, SLAM Mapping, and RViz2 Visualization
+
+### TurtleBot Version Evaluation (v3 vs v4 vs v4-Lite)
+- Evaluated installed ROS 2 Jazzy + Gazebo Harmonic (`gz-sim` 8) robot options against `Tracker-Bot` constraints (CPU-only YOLOv8n + two 640x480 OGRE2 cameras running at ~0.63-0.80 RTF, 16 m x 16 m room, `slam_toolbox` mapping):
+  - **Selected: TurtleBot3 Waffle (`nav2_minimal_tb3_sim`)**: natively installed (`gz_waffle.sdf.xacro`), lowest CPU/rendering bridge footprint (`tb3_bridge.yaml` bridges only `/scan`, `/odom`, `/tf`, `/joint_states`, `/imu`, `/cmd_vel` without extra RGB-D image bridges), compact `0.265 m x 0.265 m` base, and DiffDrive directly outputs `odom -> base_footprint` matching `slam_toolbox` (`base_frame: base_footprint`).
+  - **TurtleBot4 Standard (`nav2_minimal_tb4_sim`)**: installed, 10 Hz RPLIDAR, but adds OAK-D Pro `rgbd_camera` (10 Hz RGB+Depth OGRE2 rendering + two `ros_gz_image` bridges) on an already CPU-bound simulation, and DiffDrive outputs `odom -> base_link` requiring frame alignment.
+  - **TurtleBot4-Lite (`turtlebot4_description` Lite)**: removes physical tower/weights/OLED, but is absent from the installed `nav2_minimal_tb4_description` package (which ships `standard/` only) and requires installing the full `turtlebot4_simulator` / `irobot_create_*` stack without simulation overhead savings.
+
+### Added & Modified Files
+- `src/surveillance_sim/worlds/surveillance_world.sdf`:
+  - Added `<plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>` while preserving all walls, obstacles, cameras, and `human_subject` actor trajectories unchanged.
+- `src/surveillance_sim/urdf/turtlebot3_waffle.urdf`:
+  - Added local URDF copied from `nav2_minimal_tb3_sim` with corrected `package://nav2_minimal_tb3_sim/models/turtlebot3_model/meshes/*.dae` URIs so RViz2 `RobotModel` renders all meshes cleanly.
+- `src/surveillance_sim/config/tb3_bridge.yaml`:
+  - Added `ros_gz_bridge` mapping for `joint_states`, `odom`, `tf`, `imu`, `scan`, and `cmd_vel` (intentionally omitting `/clock` so `surveillance_world.launch.py`'s `clock_bridge` remains the single `/clock` owner).
+- `src/surveillance_sim/config/slam_params.yaml`:
+  - Added `slam_toolbox` (`online_async_launch.py`) parameters configured for `odom_frame: odom`, `map_frame: map`, `base_frame: base_footprint`, `scan_topic: /scan`, `resolution: 0.05`, `max_laser_range: 20.0`, and `map_update_interval: 2.0`.
+- `src/surveillance_sim/rviz/mapping.rviz`:
+  - Added RViz2 mapping visualization configuration (`Fixed Frame: map`) displaying `Grid`, `RobotModel` (`/robot_description`), `TF`, `LaserScan` (`/scan`), `Map` (`/map` with Transient Local durability), `GoalPose` (`/goal_pose`), and the `slam_toolbox::SlamToolboxPlugin` panel.
+- `src/surveillance_sim/launch/robot_mapping.launch.py`:
+  - Added modular launch file spawning `turtlebot3_waffle` into `surveillance_world` (default pose `(6.2, 6.0, 0.01, 0.0)`), starting `robot_state_publisher`, `tb3_bridge`, `slam_toolbox`, and `rviz2`.
+- `src/surveillance_sim/launch/surveillance_world.launch.py`:
+  - Preserved all existing defaults (`robot:=false`, `slam:=false`, `rviz:=false`, `bridge_clock:=false`, `yolo:=false`), added opt-in `robot`, `slam`, `rviz`, `x_pose`, `y_pose`, `z_pose`, `yaw` arguments, appended `nav2_minimal_tb3_sim` to `GZ_SIM_RESOURCE_PATH`, and quoted `world_file` in `gz_args` so workspace paths containing spaces launch cleanly.
+- `src/surveillance_sim/CMakeLists.txt` & `src/surveillance_sim/package.xml`:
+  - Installed `config`, `rviz`, and `urdf` directories and declared `nav2_minimal_tb3_sim`, `robot_state_publisher`, `rviz2`, `slam_toolbox`, and `xacro` runtime dependencies.
+- `run_sim.ps1`, `.vscode/tasks.json`, `context.md`, and `INTERFACES.md`:
+  - Added `mapping` task (`bridge_clock:=true robot:=true slam:=true rviz:=true`) and updated architecture/interface documentation.
+
+### Verification
+- `colcon build --symlink-install` passed for `vision_perception` and `surveillance_sim`.
+- `pytest -q` passed **78 tests** (all existing perception, projection, contract, goal-manager, and SDF drift/actor trajectory checks remain green).
+- `ros2 launch surveillance_sim surveillance_world.launch.py --show-args` and `robot_mapping.launch.py --show-args` resolved all arguments cleanly; `.vscode/tasks.json` passed JSON validation.
+- Live headless smoke test (`headless:=true bridge_clock:=true robot:=true slam:=true rviz:=false`): Gazebo spawned `turtlebot3_waffle` cleanly (`Entity creation successful`), `tb3_bridge` exposed `/scan`, `/odom`, `/tf`, `/joint_states`, `/imu` (`imu_link`), `/cmd_vel`, and `slam_toolbox` registered the lidar and published `/map` (`resolution: 0.05`, `RELIABLE`, `TRANSIENT_LOCAL`).
+- `rviz2 -d install/surveillance_sim/share/surveillance_sim/rviz/mapping.rviz --ros-args -p use_sim_time:=true` started cleanly with zero errors.
+
 ## [Milestone 11] - 2026-11-20: Flutter Dashboard Integration Contract
 
 ### Addendum A1: Separate Native-Resolution Annotated Streams

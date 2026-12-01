@@ -335,6 +335,36 @@
       },
       "detail": "Registers this workspace in ROS 2. Safe to rerun after moving the repository.",
       "problemMatcher": []
+    },
+    {
+      "label": "ROS 2: Launch Surveillance + TurtleBot3 + SLAM + RViz",
+      "type": "shell",
+      "command": "bash",
+      "args": [
+        "-lc",
+        "export ROS_DOMAIN_ID=30 && export GALLIUM_DRIVER=d3d12 && export MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA && source /opt/ros/jazzy/setup.bash && if [ ! -f install/setup.bash ]; then colcon build --symlink-install; fi && source install/setup.bash && ros2 launch surveillance_sim surveillance_world.launch.py bridge_clock:=true robot:=true slam:=true rviz:=true"
+      ],
+      "windows": {
+        "command": "wsl",
+        "args": [
+          "-d",
+          "Ubuntu-24.04",
+          "--cd",
+          "${workspaceFolder}",
+          "bash",
+          "-lc",
+          "export ROS_DOMAIN_ID=30 && export GALLIUM_DRIVER=d3d12 && export MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA && source /opt/ros/jazzy/setup.bash && if [ ! -f install/setup.bash ]; then colcon build --symlink-install; fi && source install/setup.bash && ros2 launch surveillance_sim surveillance_world.launch.py bridge_clock:=true robot:=true slam:=true rviz:=true"
+        ]
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
     }
   ]
 }

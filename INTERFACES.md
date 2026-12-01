@@ -44,9 +44,8 @@ Evidence labels: **[code]** means source/config/SDF; **[verified]** means observ
 
 | Owner | Owns |
 | :--- | :--- |
-| This project | `surveillance_sim`: Gazebo world, actor, sensors, camera and optional clock bridges. `vision_perception`: two-camera inference, projection/fusion, tracking, activity classification, annotations, and `/goal_pose`. [code] |
-| Robot/navigation teammate | Robot model and bridges, spawn, TF, `/map`, mapping, localization, Nav2, `/odom`, `/scan`, and `/cmd_vel`. This workspace does not supply these. [code] |
-| Flutter app owner | App Launcher configuration, ROS Bridge connection, app subscriptions, mock location/navigation behavior, and process signal handling. [per Flutter contract] |
+| This project | `surveillance_sim`: Gazebo world, actor, sensors, camera/clock bridges, TurtleBot3 Waffle spawn and `tb3_bridge` (`/scan`, `/odom`, `/tf`, `/joint_states`, `/imu`, `/cmd_vel`, `/tb3_camera/image_raw`), `robot_state_publisher`, `slam_toolbox` mapping, `nav2_amcl`/`nav2_map_server` static localization (`maps/sim_world.yaml`, `config/amcl_params.yaml`), `rosbridge_websocket` option, and RViz2 visualization. `vision_perception`: inference, projection/fusion, tracking, activity classification, annotations, and `/goal_pose`. `custom_navigation`: `bringup_gate_node` (map validation, AMCL readiness gate, stamped `/initialpose`), `planner_node`, `smoother_node`, `tb3_mpc_controller` publishing `/localization_state`, `/localization_ready`, `/localization_error`, `/planned_path`, `/smoothed_path`, `/nav_status`, and `/cmd_vel`. [code] |
+| Flutter GUI (`../gui/`) | Pre-built `surveillance_app.exe` (`ROS_DOMAIN_ID=30`, `~/wahab_ros_work`, `~/maps/sim_world.yaml`), synced cleanly via `scripts/sync_wsl_workspace.ps1`. |
 
 Use one workspace-overlay strategy at a time:
 
@@ -108,6 +107,25 @@ The app starts `yolo_node` with the bare command, no arguments and no stdin. Mod
 | `bridge_clock` | `false` | Starts the ROS `/clock` bridge when true. |
 | `rqt` | `false` | Starts `rqt_image_view` on the overhead raw camera when true. |
 | `yolo` | `false` | Starts `vision_perception/yolo_node` from this launch when true. |
+| `robot` | `false` | Spawns TurtleBot3 Waffle, `robot_state_publisher`, and `tb3_bridge` when true. |
+| `slam` | `false` | Starts `slam_toolbox` (`online_async_launch.py` with `config/slam_params.yaml`) when true. |
+| `rviz` | `false` | Starts `rviz2` (`rviz/mapping.rviz`) for live mapping and path visualization when true. |
+| `localization` | `false` | Starts `nav2_bringup/localization_launch.py` (`map_server` + `amcl`) on `maps/sim_world.yaml`. |
+| `map` | Package-share `surveillance_sim/maps/sim_world.yaml` | Static map YAML path passed to `localization_launch.py`. |
+| `nav` | `false` | Starts `custom_navigation/custom_nav.launch.py` (`bringup_gate_node`, `planner_node`, `smoother_node`, `tb3_mpc_controller`). |
+| `controller_mode` | `hybrid` | Controller mode: `hybrid` (Adaptive Pure-Pursuit + PID) or `mpc` (Constrained LTV-MPC). |
+| `rosbridge` | `false` | Starts `rosbridge_server/rosbridge_websocket` (`ws://localhost:9090`) when true. |
+| `x_pose` / `y_pose` / `z_pose` / `yaw` | `6.2` / `6.0` / `0.01` / `0.0` | Initial TurtleBot3 Waffle world spawn pose (also used for AMCL auto `/initialpose`). |
+
+### Module 1 Localization Gate & Multi-Camera Topics [code, verified]
+- `/localization_state` (`std_msgs/msg/String`, `TRANSIENT_LOCAL`): `checking_map` | `starting_localization` | `awaiting_initial_pose` | `localized` | `mapping` | `failed`.
+- `/localization_ready` (`std_msgs/msg/Bool`, `TRANSIENT_LOCAL`): `true` only after YAML+image validation, `/map`, `/scan`, `/odom`, `odom -> base_footprint`, `map -> odom`, and fresh `/amcl_pose` (`<= 3.0 s`).
+- `/localization_error` (`std_msgs/msg/String`, `TRANSIENT_LOCAL`): human-readable reason when `false`/`failed`.
+- `/initialpose` (`geometry_msgs/msg/PoseWithCovarianceStamped`): stamped with sim time in frame `map` by `bringup_gate_node` when `auto_initial_pose:=true`.
+- `/tb3_camera/image_raw` (`sensor_msgs/msg/Image`) & `/tb3_camera/camera_info` (`sensor_msgs/msg/CameraInfo`): onboard TurtleBot3 Waffle RGB camera (`640x480`, `10 Hz`).
+- `planner_node` (`require_localized:=true`): defers `/goal_pose` (`awaiting_localization`) when `/localization_ready` is false; `/odom` fallback is disabled when `require_localized` is true.
+
+`surveillance_sim/launch/robot_mapping.launch.py` provides standalone spawn + `tb3_bridge` + `slam_toolbox` + `rviz2` (`spawn_robot:=true`, `slam:=true`, `rviz:=true`, `use_sim_time:=true`) for attaching to an already-running `surveillance_world` without starting a second Gazebo or `/clock` bridge.
 
 The launch file does not set `ROS_DOMAIN_ID`. Use the same domain for Gazebo bridges, perception, map, robot, and ROS Bridge processes. [code]
 
@@ -294,11 +312,9 @@ Keys and values in this table are [code].
 
 | Missing provider | Consumer must supply |
 | :--- | :--- |
-| Robot and robot bridges | Robot/navigation teammate supplies the robot model, spawn, and ROS/Gazebo bridges. |
-| `/map` | Mapping/navigation supplies an OccupancyGrid matching this exact world, with reliable transient-local durability and yaw-zero origin. |
-| TF | Robot/navigation supplies its robot and map transforms; this project publishes no TF. |
-| Nav2, AMCL, mapping, `/odom`, `/scan`, `/cmd_vel` | Robot/navigation integration supplies these processes, topics, and frame relationships. |
-| `/clock` with `bridge_clock:=false` | A combined robot/Gazebo integration must publish one shared simulation clock if consumers need ROS sim time. |
+| Nav2 planners/controllers and AMCL | Navigation integration supplies AMCL (for saved-map localization) and Nav2 stack consuming `/goal_pose`, `/map`, `/odom`, `/scan`, `/tf` and publishing `/cmd_vel`. |
+| `/map` when `slam:=false` | If not running `slam_toolbox` (`slam:=true`), consumer must supply a transient-local `/map` matching this exact world and yaw-zero origin. |
+| `/clock` with `bridge_clock:=false` | A combined launch must enable `bridge_clock:=true` or provide one shared `/clock` publisher if consumers need ROS sim time. |
 
 ## Integration runbook and checklists
 

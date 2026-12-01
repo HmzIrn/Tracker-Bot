@@ -1,9 +1,15 @@
 import os
+from pathlib import Path
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import (
+    AppendEnvironmentVariable,
+    DeclareLaunchArgument,
+    IncludeLaunchDescription,
+    OpaqueFunction,
+)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
@@ -18,7 +24,7 @@ def launch_setup(context, *args, **kwargs):
         gz_args.append('-r')
     if headless:
         gz_args.append('-s')
-    gz_args.append(world_file)
+    gz_args.append(f'"{world_file}"')
 
     ros_gz_sim_share = FindPackageShare('ros_gz_sim').perform(context)
     gz_sim_launch_path = os.path.join(ros_gz_sim_share, 'launch', 'gz_sim.launch.py')
@@ -75,6 +81,58 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('yolo')),
     )
 
+    tb3_sim_share = FindPackageShare('nav2_minimal_tb3_sim')
+    set_tb3_models_path = AppendEnvironmentVariable(
+        'GZ_SIM_RESOURCE_PATH',
+        PathJoinSubstitution([tb3_sim_share, 'models']),
+    )
+    set_tb3_share_parent_path = AppendEnvironmentVariable(
+        'GZ_SIM_RESOURCE_PATH',
+        str(Path(os.path.join('/opt/ros/jazzy/share')).resolve()),
+    )
+
+    robot_mapping_launch = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            PathJoinSubstitution([
+                FindPackageShare('surveillance_sim'),
+                'launch',
+                'robot_mapping.launch.py',
+            ])
+        ),
+        launch_arguments={
+            'use_sim_time': 'true',
+            'spawn_robot': LaunchConfiguration('robot'),
+            'slam': LaunchConfiguration('slam'),
+            'rviz': LaunchConfiguration('rviz'),
+            'localization': LaunchConfiguration('localization'),
+            'map': LaunchConfiguration('map'),
+            'nav': LaunchConfiguration('nav'),
+            'controller_mode': LaunchConfiguration('controller_mode'),
+            'rosbridge': LaunchConfiguration('rosbridge'),
+            'x_pose': LaunchConfiguration('x_pose'),
+            'y_pose': LaunchConfiguration('y_pose'),
+            'z_pose': LaunchConfiguration('z_pose'),
+            'yaw': LaunchConfiguration('yaw'),
+        }.items(),
+        condition=IfCondition(
+            PythonExpression([
+                "'",
+                LaunchConfiguration('robot'),
+                "'.lower() in ['true', '1'] or '",
+                LaunchConfiguration('slam'),
+                "'.lower() in ['true', '1'] or '",
+                LaunchConfiguration('rviz'),
+                "'.lower() in ['true', '1'] or '",
+                LaunchConfiguration('localization'),
+                "'.lower() in ['true', '1'] or '",
+                LaunchConfiguration('nav'),
+                "'.lower() in ['true', '1'] or '",
+                LaunchConfiguration('rosbridge'),
+                "'.lower() in ['true', '1']",
+            ])
+        ),
+    )
+
     return LaunchDescription([
         DeclareLaunchArgument(
             'world',
@@ -106,9 +164,76 @@ def generate_launch_description():
             default_value='false',
             description='Start YOLO person tracking and activity classification node.'
         ),
+        DeclareLaunchArgument(
+            'robot',
+            default_value='false',
+            description='Spawn TurtleBot3 Waffle and bridge /scan, /odom, /tf, /imu, /cmd_vel.'
+        ),
+        DeclareLaunchArgument(
+            'slam',
+            default_value='false',
+            description='Start slam_toolbox online_async mapping node.'
+        ),
+        DeclareLaunchArgument(
+            'rviz',
+            default_value='false',
+            description='Start RViz2 mapping visualization node.'
+        ),
+        DeclareLaunchArgument(
+            'localization',
+            default_value='false',
+            description='Start nav2_map_server + nav2_amcl localization using static sim_world map.'
+        ),
+        DeclareLaunchArgument(
+            'map',
+            default_value=PathJoinSubstitution([
+                FindPackageShare('surveillance_sim'),
+                'maps',
+                'sim_world.yaml',
+            ]),
+            description='Static map YAML path for nav2 localization.'
+        ),
+        DeclareLaunchArgument(
+            'nav',
+            default_value='false',
+            description='Start custom_navigation 3-stage path planning and following stack.'
+        ),
+        DeclareLaunchArgument(
+            'controller_mode',
+            default_value='hybrid',
+            description='Controller mode for tb3_mpc_controller: hybrid or mpc.'
+        ),
+        DeclareLaunchArgument(
+            'rosbridge',
+            default_value='false',
+            description='Start rosbridge_websocket server for Flutter GUI communication.'
+        ),
+        DeclareLaunchArgument(
+            'x_pose',
+            default_value='6.2',
+            description='Initial TurtleBot3 Waffle X position (meters).'
+        ),
+        DeclareLaunchArgument(
+            'y_pose',
+            default_value='6.0',
+            description='Initial TurtleBot3 Waffle Y position (meters).'
+        ),
+        DeclareLaunchArgument(
+            'z_pose',
+            default_value='0.01',
+            description='Initial TurtleBot3 Waffle Z position (meters).'
+        ),
+        DeclareLaunchArgument(
+            'yaw',
+            default_value='0.0',
+            description='Initial TurtleBot3 Waffle yaw orientation (radians).'
+        ),
+        set_tb3_models_path,
+        set_tb3_share_parent_path,
         OpaqueFunction(function=launch_setup),
         camera_bridge,
         clock_bridge,
         rqt_image_view,
         yolo_inference,
+        robot_mapping_launch,
     ])

@@ -3,10 +3,10 @@
 Helper script to build and launch ROS 2 Jazzy + Gazebo Harmonic with Hybrid GPU Rendering inside WSL2 Ubuntu 24.04 from Windows PowerShell.
 
 .PARAMETER Task
-The action to perform: 'launch' (default), 'rqt', 'standalone', 'build', 'topics', or 'bash'.
+The action to perform: 'launch' (default), 'mapping', 'rqt', 'standalone', 'build', 'topics', or 'bash'.
 #>
 param(
-    [ValidateSet("launch", "rqt", "standalone", "build", "topics", "bash")]
+    [ValidateSet("launch", "mapping", "rqt", "standalone", "build", "topics", "bash")]
     [string]$Task = "launch"
 )
 
@@ -18,6 +18,10 @@ switch ($Task) {
     "launch" {
         Write-Host "Launching ROS 2 Surveillance Simulation (GUI with Hybrid GPU Rendering) via WSL2 [Domain 30]..." -ForegroundColor Cyan
         wsl -d $Distro --cd $PSScriptRoot bash -lc "$GpuEnv && $RosEnv && if [ ! -f install/setup.bash ]; then colcon build --symlink-install; fi && source install/setup.bash && ros2 launch surveillance_sim surveillance_world.launch.py"
+    }
+    "mapping" {
+        Write-Host "Launching Surveillance Simulation + TurtleBot3 Waffle + SLAM + RViz2 via WSL2 [Domain 30]..." -ForegroundColor Cyan
+        wsl -d $Distro --cd $PSScriptRoot bash -lc "$GpuEnv && $RosEnv && if [ ! -f install/setup.bash ]; then colcon build --symlink-install; fi && source install/setup.bash && ros2 launch surveillance_sim surveillance_world.launch.py bridge_clock:=true robot:=true slam:=true rviz:=true"
     }
     "rqt" {
         Write-Host "Launching ROS 2 Simulation with RQt Camera Preview (Hybrid GPU Rendering) via WSL2 [Domain 30]..." -ForegroundColor Cyan

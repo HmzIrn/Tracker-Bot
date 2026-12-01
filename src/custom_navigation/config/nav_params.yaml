@@ -1,0 +1,46 @@
+/**:
+  ros__parameters:
+    use_sim_time: true
+    map_frame: "map"
+
+planner_node:
+  ros__parameters:
+    use_sim_time: true
+    map_frame: "map"
+    inflation_radius_m: 0.30
+    occupied_thresh: 50
+    treat_unknown_as_occupied: false
+    clearance_weight: 0.25
+    clearance_margin_m: 0.65
+    snap_radius_cells: 20
+    approach_standoff_m: 0.75
+    replan_interval_sec: 2.0
+    replan_deviation_m: 0.45
+    require_localized: true
+
+smoother_node:
+  ros__parameters:
+    use_sim_time: true
+    map_frame: "map"
+    num_points: 160
+    max_segment_len_m: 0.65
+    corner_offset_m: 0.25
+    inflation_radius_m: 0.26
+
+tb3_mpc_controller:
+  ros__parameters:
+    use_sim_time: true
+    map_frame: "map"
+    controller_mode: "hybrid"
+    control_rate_hz: 20.0
+    v_max: 0.24
+    v_min: 0.06
+    w_max: 1.4
+    lookahead_dist: 0.45
+    goal_tolerance: 0.16
+    slow_down_dist: 0.55
+    rotate_in_place_thresh: 1.15
+    k_theta: 1.8
+    k_damping: 0.15
+    emergency_stop_m: 0.26
+    use_scan_shield: true

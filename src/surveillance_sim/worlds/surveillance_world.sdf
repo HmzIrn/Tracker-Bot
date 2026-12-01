@@ -15,6 +15,7 @@
     <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
       <render_engine>ogre2</render_engine>
     </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
     <!-- Scene rendering configuration -->
     <scene>
       <ambient>0.8 0.8 0.8 1.0</ambient>

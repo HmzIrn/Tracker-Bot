@@ -8,9 +8,13 @@ endif()
 find_package(ament_cmake REQUIRED)
 
 install(DIRECTORY
+  config
   launch
-  worlds
+  maps
   models
+  rviz
+  urdf
+  worlds
   DESTINATION share/${PROJECT_NAME}
 )
 
