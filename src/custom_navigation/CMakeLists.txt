@@ -36,4 +36,10 @@ install(PROGRAMS
   RENAME bringup_gate_node
 )
 
+install(PROGRAMS
+  custom_navigation/frontier_explorer.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME frontier_explorer_node
+)
+
 ament_package()

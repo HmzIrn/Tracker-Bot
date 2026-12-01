@@ -106,6 +106,7 @@ The `install_nav_to_wsl.sh` script automatically applies this override during sy
 - **planner_node**: 8-connected A* + Bresenham LOS pruner → `/planned_path` (`require_localized:=true` gates out `/odom`-only fallback until AMCL is ready; computes `0.75 m` human standoff and supports dynamic replanning).
 - **smoother_node**: CubicSpline interpolation (160 samples) → `/smoothed_path`
 - **tb3_mpc_controller**: Adaptive Pure-Pursuit+PID (`hybrid` mode) or SLSQP MPC (`mpc` mode) → `/cmd_vel`
+- **frontier_explorer_node** (`frontier_explorer.py`): Autonomous SLAM frontier detector & explorer (`nav_mode:=slam`, `explore:=true`), sends one frontier goal at a time through `planner_node`, supports `/exploration_cmd` (`start`, `pause`, `resume`, `stop`, `save`), publishes `/exploration_status`, and saves validated maps via `map_saver_cli` to `output_map_prefix` (default `~/maps/auto_map`).
 
 ## ROS Topics Contract
 

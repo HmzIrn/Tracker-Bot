@@ -187,3 +187,25 @@ def test_localization_gate_state_machine():
         )
     )
     assert state == "awaiting_initial_pose" and not ready and "stale" in err
+
+
+def test_frontier_explorer_finds_reachable_clusters_and_respects_blacklist():
+    from custom_navigation.frontier_explorer import find_frontier_candidates
+
+    # 80x80 grid: center 30..50 is free (0), outer ring is unknown (-1)
+    occ = np.full((80, 80), -1, dtype=np.int16)
+    occ[30:50, 30:50] = 0
+    gm = GridMap(occ, resolution=0.05, origin_x=-2.0, origin_y=-2.0, inflation_radius_m=0.15)
+
+    cands = find_frontier_candidates(occ, gm, robot_xy=(0.0, 0.0), min_cluster_size=5)
+    assert len(cands) >= 1
+    first = cands[0]
+
+    # Blacklisting the first frontier removes it from candidates
+    bl = {gm.world_to_grid(first.wx, first.wy)}
+    cands_after = find_frontier_candidates(occ, gm, robot_xy=(0.0, 0.0), min_cluster_size=5, blacklist=bl)
+    assert all(math.hypot(c.wx - first.wx, c.wy - first.wy) > 0.25 for c in cands_after)
+
+    # Fully explored map (no -1) returns zero frontiers
+    occ_done = np.zeros((80, 80), dtype=np.int16)
+    assert find_frontier_candidates(occ_done, gm, robot_xy=(0.0, 0.0), min_cluster_size=5) == []

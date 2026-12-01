@@ -4,6 +4,7 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -21,6 +22,9 @@ def generate_launch_description():
     initial_x = LaunchConfiguration("initial_x")
     initial_y = LaunchConfiguration("initial_y")
     initial_yaw = LaunchConfiguration("initial_yaw")
+    explore = LaunchConfiguration("explore")
+    output_map_prefix = LaunchConfiguration("output_map_prefix")
+    approach_standoff_m = LaunchConfiguration("approach_standoff_m")
 
     return LaunchDescription([
         DeclareLaunchArgument("use_sim_time", default_value="true"),
@@ -32,6 +36,9 @@ def generate_launch_description():
         DeclareLaunchArgument("initial_x", default_value="6.2"),
         DeclareLaunchArgument("initial_y", default_value="6.0"),
         DeclareLaunchArgument("initial_yaw", default_value="0.0"),
+        DeclareLaunchArgument("explore", default_value="false"),
+        DeclareLaunchArgument("output_map_prefix", default_value="~/maps/auto_map"),
+        DeclareLaunchArgument("approach_standoff_m", default_value="0.75"),
         Node(
             package="custom_navigation",
             executable="bringup_gate_node",
@@ -52,7 +59,24 @@ def generate_launch_description():
             executable="planner_node",
             name="planner_node",
             output="screen",
-            parameters=[default_params, {"use_sim_time": use_sim_time}],
+            parameters=[
+                default_params,
+                {
+                    "use_sim_time": use_sim_time,
+                    "approach_standoff_m": approach_standoff_m,
+                },
+            ],
+        ),
+        Node(
+            package="custom_navigation",
+            executable="frontier_explorer_node",
+            name="frontier_explorer_node",
+            output="screen",
+            condition=IfCondition(explore),
+            parameters=[{
+                "use_sim_time": use_sim_time,
+                "output_map_prefix": output_map_prefix,
+            }],
         ),
         Node(
             package="custom_navigation",

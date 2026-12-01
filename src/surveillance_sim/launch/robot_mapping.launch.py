@@ -157,10 +157,14 @@ def generate_launch_description():
         launch_arguments={
             'use_sim_time': use_sim_time,
             'controller_mode': controller_mode,
+            'nav_mode': LaunchConfiguration('nav_mode'),
             'map_yaml': map_yaml,
             'initial_x': x_pose,
             'initial_y': y_pose,
             'initial_yaw': yaw,
+            'explore': LaunchConfiguration('explore'),
+            'output_map_prefix': LaunchConfiguration('output_map_prefix'),
+            'approach_standoff_m': LaunchConfiguration('approach_standoff_m'),
         }.items(),
         condition=IfCondition(LaunchConfiguration('nav')),
     )
@@ -272,6 +276,26 @@ def generate_launch_description():
             'nav',
             default_value='false',
             description='Start custom_navigation 3-stage stack (planner, smoother, controller).',
+        ),
+        DeclareLaunchArgument(
+            'nav_mode',
+            default_value='localize',
+            description='Navigation pose mode: localize (AMCL) or slam (SLAM TF).',
+        ),
+        DeclareLaunchArgument(
+            'explore',
+            default_value='false',
+            description='Start autonomous frontier_explorer_node during SLAM mapping.',
+        ),
+        DeclareLaunchArgument(
+            'output_map_prefix',
+            default_value='~/maps/auto_map',
+            description='Output map path prefix (without .yaml/.pgm) for auto-mapping.',
+        ),
+        DeclareLaunchArgument(
+            'approach_standoff_m',
+            default_value='0.75',
+            description='Standoff distance in front of human goal (0.0 for exploration).',
         ),
         DeclareLaunchArgument(
             'controller_mode',

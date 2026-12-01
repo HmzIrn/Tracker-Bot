@@ -125,6 +125,12 @@ The app starts `yolo_node` with the bare command, no arguments and no stdin. Mod
 - `/tb3_camera/image_raw` (`sensor_msgs/msg/Image`) & `/tb3_camera/camera_info` (`sensor_msgs/msg/CameraInfo`): onboard TurtleBot3 Waffle RGB camera (`640x480`, `10 Hz`).
 - `planner_node` (`require_localized:=true`): defers `/goal_pose` (`awaiting_localization`) when `/localization_ready` is false; `/odom` fallback is disabled when `require_localized` is true.
 
+### Module 2 SLAM-Only & Frontier Exploration Topics [code, verified]
+- Launch args: `slam:=true localization:=false nav:=true nav_mode:=slam explore:=true approach_standoff_m:=0.0 output_map_prefix:=~/maps/auto_map`.
+- `/exploration_cmd` (`std_msgs/msg/String`): `start` | `pause` | `resume` | `stop` | `save`.
+- `/exploration_status` (`std_msgs/msg/String`, `TRANSIENT_LOCAL`): `idle` | `exploring` | `paused` | `stopped` | `saving_map` | `completed` | `failed`.
+- Uses `map_saver_cli` with `map_subscribe_transient_local:=true` and validates output `.yaml` + `.pgm` with `validate_map_yaml()`.
+
 `surveillance_sim/launch/robot_mapping.launch.py` provides standalone spawn + `tb3_bridge` + `slam_toolbox` + `rviz2` (`spawn_robot:=true`, `slam:=true`, `rviz:=true`, `use_sim_time:=true`) for attaching to an already-running `surveillance_world` without starting a second Gazebo or `/clock` bridge.
 
 The launch file does not set `ROS_DOMAIN_ID`. Use the same domain for Gazebo bridges, perception, map, robot, and ROS Bridge processes. [code]

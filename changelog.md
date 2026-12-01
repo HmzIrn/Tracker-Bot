@@ -2,6 +2,20 @@
 
 All notable changes and verification outcomes are documented in this file.
 
+## [Milestone 17] - 2026-12-01: Module 2 — SLAM-Only Auto-Mapping & Frontier Explorer
+
+### Added & Modified Files
+- **`src/custom_navigation/custom_navigation/frontier_explorer.py` (`frontier_explorer_node`)**:
+  - Implemented frontier detection (`find_frontier_candidates`) clustering free-to-unknown boundary cells, selecting safe inflated-free medoid targets, scoring by cluster size vs distance, and blacklisting failed/timed-out frontiers.
+  - Subscribes to `/map`, `/nav_status`, `map -> base_footprint` TF, and `/exploration_cmd` (`start`, `pause`, `resume`, `stop`, `save`); publishes `/goal_pose` (single `/cmd_vel` owner via `custom_navigation`), `/stop_robot`, and latched `/exploration_status`.
+  - Saves completed maps to `output_map_prefix` (default `~/maps/auto_map`, preserving `sim_world.*`) via `map_saver_cli` (`map_subscribe_transient_local:=true`) and validates with `validate_map_yaml()`.
+- **`src/custom_navigation/launch/custom_nav.launch.py`, `CMakeLists.txt`, `surveillance_sim/launch/robot_mapping.launch.py`, `surveillance_world.launch.py`**:
+  - Installed `frontier_explorer_node` and wired `nav_mode`, `explore`, `output_map_prefix`, and `approach_standoff_m`.
+
+### Verification
+- `pytest -q src/vision_perception src/custom_navigation`: **47 passed in 8.13s**.
+- Live headless E2E check (`slam:=true localization:=false nav:=true nav_mode:=slam explore:=true`): `state=mapping`, `exp=completed`, `planned=1`, `cmds=50`, `moved=0.221m`, saved & validated `/home/harry/maps/test_auto_map.yaml`.
+
 ## [Milestone 16] - 2026-12-01: Module 1 — Map Validator, AMCL Readiness Gate & Goal Gating
 
 ### Added & Modified Files

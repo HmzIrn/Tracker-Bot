@@ -107,6 +107,10 @@ def generate_launch_description():
             'localization': LaunchConfiguration('localization'),
             'map': LaunchConfiguration('map'),
             'nav': LaunchConfiguration('nav'),
+            'nav_mode': LaunchConfiguration('nav_mode'),
+            'explore': LaunchConfiguration('explore'),
+            'output_map_prefix': LaunchConfiguration('output_map_prefix'),
+            'approach_standoff_m': LaunchConfiguration('approach_standoff_m'),
             'controller_mode': LaunchConfiguration('controller_mode'),
             'rosbridge': LaunchConfiguration('rosbridge'),
             'x_pose': LaunchConfiguration('x_pose'),
@@ -197,6 +201,26 @@ def generate_launch_description():
             'nav',
             default_value='false',
             description='Start custom_navigation 3-stage path planning and following stack.'
+        ),
+        DeclareLaunchArgument(
+            'nav_mode',
+            default_value='localize',
+            description='Navigation mode: localize (AMCL) or slam (SLAM TF).'
+        ),
+        DeclareLaunchArgument(
+            'explore',
+            default_value='false',
+            description='Start autonomous frontier_explorer_node in SLAM mode.'
+        ),
+        DeclareLaunchArgument(
+            'output_map_prefix',
+            default_value='~/maps/auto_map',
+            description='Output map prefix for SLAM auto-mapping.'
+        ),
+        DeclareLaunchArgument(
+            'approach_standoff_m',
+            default_value='0.75',
+            description='Standoff distance for goals (use 0.0 during SLAM exploration).'
         ),
         DeclareLaunchArgument(
             'controller_mode',
