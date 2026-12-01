@@ -12,7 +12,7 @@ planner_node:
     treat_unknown_as_occupied: false
     clearance_weight: 0.25
     clearance_margin_m: 0.65
-    snap_radius_cells: 20
+    snap_radius_cells: 25
     approach_standoff_m: 0.75
     replan_interval_sec: 2.0
     replan_deviation_m: 0.45
@@ -33,9 +33,9 @@ tb3_mpc_controller:
     map_frame: "map"
     controller_mode: "hybrid"
     control_rate_hz: 20.0
-    v_max: 0.24
-    v_min: 0.06
-    w_max: 1.4
+    v_max: 0.36
+    v_min: 0.08
+    w_max: 1.8
     lookahead_dist: 0.45
     goal_tolerance: 0.16
     slow_down_dist: 0.55

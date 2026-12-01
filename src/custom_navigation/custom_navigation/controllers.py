@@ -138,7 +138,8 @@ class SmartPathControllerCore:
             if dist_to_goal <= max(self.goal_tolerance, 0.40):
                 self.clear_path()
                 return 0.0, 0.0, "reached"
-            return 0.0, 0.0, "blocked"
+            # Gentle reverse + turn away from obstacle so robot doesn't deadlock against walls
+            return -0.08, 0.75, "blocked"
 
         closest_idx = self._update_closest_index(x, y)
         lx, ly, _ = self._find_lookahead_point(x, y, closest_idx, self.lookahead_dist)

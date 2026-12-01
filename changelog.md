@@ -2,6 +2,18 @@
 
 All notable changes and verification outcomes are documented in this file.
 
+## [Milestone 20] - 2026-12-02: Auto-Mapping Speed, Wall Clearance & Unstuck Recovery
+
+### Improved & Fixed
+- **`src/custom_navigation/custom_navigation/frontier_explorer.py`**:
+  - Increased frontier `inflation_radius_m` (`0.32 -> 0.50 m`) and `min_frontier_cells` (`5 -> 12`) to ignore noise speckles and avoid wall-hugging goals.
+  - Sped up frontier selection (`0.75 s` tick, `14.0 s` goal timeout).
+- **`src/custom_navigation/custom_navigation/controllers.py` & `config/nav_params.yaml`**:
+  - Added gentle reverse + turn-away recovery (`v=-0.08, w=0.75`) when `min_front_scan_m < emergency_stop_m` so the robot never deadlocks against walls.
+  - Increased navigation speed (`v_max: 0.36 m/s`, `w_max: 1.8 rad/s`, `snap_radius_cells: 25`).
+- **`ros2_ws/scripts/run_auto_mode.sh`**:
+  - Set `yolo:=false` during auto-mapping mode to keep Gazebo RTF high while mapping.
+
 ## [Milestone 19] - 2026-12-01: Module 4 — Finalized Flutter UI (Web Release + Auto-Mapping + 3 Cameras)
 
 ### Added & Modified Files

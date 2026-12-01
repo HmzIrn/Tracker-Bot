@@ -119,9 +119,9 @@ class FrontierExplorerNode(Node):
         super().__init__("frontier_explorer_node")
         self.declare_parameter("map_frame", "map")
         self.declare_parameter("base_frame", "base_footprint")
-        self.declare_parameter("inflation_radius_m", 0.32)
-        self.declare_parameter("min_frontier_cells", 5)
-        self.declare_parameter("goal_timeout_sec", 25.0)
+        self.declare_parameter("inflation_radius_m", 0.50)
+        self.declare_parameter("min_frontier_cells", 12)
+        self.declare_parameter("goal_timeout_sec", 14.0)
         self.declare_parameter("auto_start", True)
         self.declare_parameter("save_on_complete", True)
         self.declare_parameter("output_map_prefix", "~/maps/auto_map")
@@ -154,7 +154,7 @@ class FrontierExplorerNode(Node):
         self.create_subscription(String, "/nav_status", self._nav_status_cb, 10)
         self.create_subscription(String, "/exploration_cmd", self._cmd_cb, 10)
 
-        self.create_timer(1.5, self._tick)
+        self.create_timer(0.75, self._tick)
         self._publish_status(self.state)
         self.get_logger().info(
             f"FrontierExplorerNode ready (state={self.state}, output={self.output_map_prefix})"
