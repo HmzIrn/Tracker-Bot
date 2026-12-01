@@ -183,7 +183,11 @@ def generate_launch_description():
         executable='republish',
         name='tb3_cam_compress',
         output='screen',
-        arguments=['raw', 'compressed'],
+        parameters=[{
+            'use_sim_time': use_sim_time,
+            'in_transport': 'raw',
+            'out_transport': 'compressed',
+        }],
         remappings=[
             ('in', '/tb3_camera/image_raw'),
             ('out/compressed', '/tb3_camera/image_raw/compressed'),
@@ -196,10 +200,48 @@ def generate_launch_description():
         executable='republish',
         name='legacy_tb3_cam_compress',
         output='screen',
-        arguments=['raw', 'compressed'],
+        parameters=[{
+            'use_sim_time': use_sim_time,
+            'in_transport': 'raw',
+            'out_transport': 'compressed',
+        }],
         remappings=[
             ('in', '/tb3_camera/image_raw'),
             ('out/compressed', '/camera/image_raw/compressed'),
+        ],
+        condition=IfCondition(LaunchConfiguration('rosbridge')),
+    )
+
+    overhead_cam_compress_node = Node(
+        package='image_transport',
+        executable='republish',
+        name='overhead_cam_compress',
+        output='screen',
+        parameters=[{
+            'use_sim_time': use_sim_time,
+            'in_transport': 'raw',
+            'out_transport': 'compressed',
+        }],
+        remappings=[
+            ('in', '/surveillance_camera/image_raw'),
+            ('out/compressed', '/surveillance_camera/image_raw/compressed'),
+        ],
+        condition=IfCondition(LaunchConfiguration('rosbridge')),
+    )
+
+    corner_cam_compress_node = Node(
+        package='image_transport',
+        executable='republish',
+        name='corner_cam_compress',
+        output='screen',
+        parameters=[{
+            'use_sim_time': use_sim_time,
+            'in_transport': 'raw',
+            'out_transport': 'compressed',
+        }],
+        remappings=[
+            ('in', '/corner_camera/image_raw'),
+            ('out/compressed', '/corner_camera/image_raw/compressed'),
         ],
         condition=IfCondition(LaunchConfiguration('rosbridge')),
     )
@@ -344,5 +386,7 @@ def generate_launch_description():
         rosbridge_node,
         tb3_cam_compress_node,
         legacy_cam_compress_node,
+        overhead_cam_compress_node,
+        corner_cam_compress_node,
         rviz_node,
     ])

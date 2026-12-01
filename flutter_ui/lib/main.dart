@@ -17,9 +17,10 @@ class SurveillanceApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Surveillance Tracker Bot',
+      title: 'Surveillance Robot Dashboard',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true).copyWith(
+        scaffoldBackgroundColor: const Color(0xFF0D1117),
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF00C2A8),
           brightness: Brightness.dark,
@@ -30,7 +31,7 @@ class SurveillanceApp extends StatelessWidget {
   }
 }
 
-enum MapToolMode { sendGoal, setInitialPose }
+enum MapToolMode { pan, sendGoal, setInitialPose }
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
@@ -49,6 +50,7 @@ class _DashboardPageState extends State<DashboardPage> {
   StreamSubscription? _wsSub;
   bool _connected = false;
   String _wsStatus = 'Disconnected';
+  int _tabIndex = 3; // Map tab default, matching EXE
 
   // State machine & telemetry
   String _orchestratorState = 'idle';
@@ -58,6 +60,7 @@ class _DashboardPageState extends State<DashboardPage> {
   String _explorationStatus = 'idle';
   String _navStatus = 'idle';
   String _personActivity = 'None';
+  final List<String> _activityLog = [];
 
   // Live OccupancyGrid
   ui.Image? _mapImage;
@@ -68,10 +71,16 @@ class _DashboardPageState extends State<DashboardPage> {
   double _mapOriginY = -8.5;
   bool _decodingMap = false;
 
-  // Pose, scan, paths
+  // Pose, odom, scan, paths
   double _robotX = 6.2;
   double _robotY = 6.0;
   double _robotYaw = 0.0;
+  double _measLin = 0.0;
+  double _measAng = 0.0;
+  double _cmdLin = 0.0;
+  double _cmdAng = 0.0;
+  double _teleopLin = 0.20;
+  double _teleopAng = 0.80;
   String _poseSource = 'none';
   DateTime? _lastAmclTime;
   final List<Offset> _trail = [];
@@ -82,8 +91,10 @@ class _DashboardPageState extends State<DashboardPage> {
   MapToolMode _toolMode = MapToolMode.sendGoal;
 
   // Live camera JPEGs
-  Uint8List? _overheadJpeg;
-  Uint8List? _cornerJpeg;
+  Uint8List? _overheadRawJpeg;
+  Uint8List? _cornerRawJpeg;
+  Uint8List? _yoloOverheadJpeg;
+  Uint8List? _yoloCornerJpeg;
   Uint8List? _tb3Jpeg;
 
   @override
@@ -119,7 +130,7 @@ class _DashboardPageState extends State<DashboardPage> {
       setState(() {
         _channel = ch;
         _connected = true;
-        _wsStatus = 'Connected ($url)';
+        _wsStatus = 'ROS connected';
       });
       _subscribeAll();
       _wsSub = ch.stream.listen(
@@ -136,7 +147,7 @@ class _DashboardPageState extends State<DashboardPage> {
     } catch (e) {
       setState(() {
         _connected = false;
-        _wsStatus = 'Connect failed: $e';
+        _wsStatus = 'Connect failed';
       });
     }
   }
@@ -160,7 +171,7 @@ class _DashboardPageState extends State<DashboardPage> {
     _subscribe('/map', 'nav_msgs/msg/OccupancyGrid', throttleMs: 800);
     _subscribe('/amcl_pose', 'geometry_msgs/msg/PoseWithCovarianceStamped',
         throttleMs: 150);
-    _subscribe('/odom', 'nav_msgs/msg/Odometry', throttleMs: 200);
+    _subscribe('/odom', 'nav_msgs/msg/Odometry', throttleMs: 150);
     _subscribe('/scan', 'sensor_msgs/msg/LaserScan', throttleMs: 250);
     _subscribe('/planned_path', 'nav_msgs/msg/Path');
     _subscribe('/smoothed_path', 'nav_msgs/msg/Path');
@@ -172,6 +183,12 @@ class _DashboardPageState extends State<DashboardPage> {
     _subscribe('/exploration_status', 'std_msgs/msg/String');
     _subscribe('/nav_status', 'std_msgs/msg/String');
     _subscribe('/person_activity', 'std_msgs/msg/String');
+    _subscribe('/surveillance_camera/image_raw/compressed',
+        'sensor_msgs/msg/CompressedImage',
+        throttleMs: 250);
+    _subscribe('/corner_camera/image_raw/compressed',
+        'sensor_msgs/msg/CompressedImage',
+        throttleMs: 250);
     _subscribe('/yolo/annotated/compressed', 'sensor_msgs/msg/CompressedImage',
         throttleMs: 250);
     _subscribe(
@@ -179,7 +196,7 @@ class _DashboardPageState extends State<DashboardPage> {
         throttleMs: 250);
     _subscribe('/tb3_camera/image_raw/compressed',
         'sensor_msgs/msg/CompressedImage',
-        throttleMs: 250);
+        throttleMs: 200);
   }
 
   void _onWsMessage(dynamic raw) {
@@ -203,6 +220,11 @@ class _DashboardPageState extends State<DashboardPage> {
         _handlePose(msg['pose']?['pose'], isAmcl: true);
         break;
       case '/odom':
+        final twist = msg['twist']?['twist'];
+        if (twist != null) {
+          _measLin = (twist['linear']?['x'] as num?)?.toDouble() ?? 0.0;
+          _measAng = (twist['angular']?['z'] as num?)?.toDouble() ?? 0.0;
+        }
         final stale = _lastAmclTime == null ||
             DateTime.now().difference(_lastAmclTime!).inSeconds > 3;
         if (stale) _handlePose(msg['pose']?['pose'], isAmcl: false);
@@ -246,15 +268,29 @@ class _DashboardPageState extends State<DashboardPage> {
         setState(() => _navStatus = (msg['data'] ?? '').toString());
         break;
       case '/person_activity':
-        setState(() => _personActivity = (msg['data'] ?? 'None').toString());
+        final act = (msg['data'] ?? 'None').toString();
+        setState(() {
+          _personActivity = act;
+          final ts = DateTime.now().toIso8601String().substring(11, 19);
+          _activityLog.insert(0, '[$ts] $act');
+          if (_activityLog.length > 50) _activityLog.removeLast();
+        });
+        break;
+      case '/surveillance_camera/image_raw/compressed':
+        final b = _decodeB64(msg['data']);
+        if (b != null) setState(() => _overheadRawJpeg = b);
+        break;
+      case '/corner_camera/image_raw/compressed':
+        final b = _decodeB64(msg['data']);
+        if (b != null) setState(() => _cornerRawJpeg = b);
         break;
       case '/yolo/annotated/compressed':
         final b = _decodeB64(msg['data']);
-        if (b != null) setState(() => _overheadJpeg = b);
+        if (b != null) setState(() => _yoloOverheadJpeg = b);
         break;
       case '/yolo/corner/annotated/compressed':
         final b = _decodeB64(msg['data']);
-        if (b != null) setState(() => _cornerJpeg = b);
+        if (b != null) setState(() => _yoloCornerJpeg = b);
         break;
       case '/tb3_camera/image_raw/compressed':
         final b = _decodeB64(msg['data']);
@@ -291,10 +327,10 @@ class _DashboardPageState extends State<DashboardPage> {
         _lastAmclTime = DateTime.now();
         _poseSource = 'AMCL';
       } else {
-        _poseSource = _localizationState == 'mapping' ? 'SLAM/Odom' : 'Odom (no AMCL)';
+        _poseSource =
+            _localizationState == 'mapping' ? 'SLAM/Odom' : 'Odom (no AMCL)';
       }
-      if (_trail.isEmpty ||
-          (_trail.last - Offset(x, y)).distance > 0.08) {
+      if (_trail.isEmpty || (_trail.last - Offset(x, y)).distance > 0.08) {
         _trail.add(Offset(x, y));
         if (_trail.length > 400) _trail.removeAt(0);
       }
@@ -346,7 +382,6 @@ class _DashboardPageState extends State<DashboardPage> {
 
       final rgba = Uint8List(w * h * 4);
       for (int row = 0; row < h; row++) {
-        // Flip Y so row 0 (bottom in ROS map) is bottom in UI image
         final srcRow = h - 1 - row;
         for (int col = 0; col < w; col++) {
           final val = (data[srcRow * w + col] as num).toInt();
@@ -398,6 +433,21 @@ class _DashboardPageState extends State<DashboardPage> {
       'op': 'publish',
       'topic': topic,
       'msg': {'data': data},
+    });
+  }
+
+  void _publishCmdVel(double lin, double ang) {
+    setState(() {
+      _cmdLin = lin;
+      _cmdAng = ang;
+    });
+    _sendJson({
+      'op': 'publish',
+      'topic': '/cmd_vel',
+      'msg': {
+        'linear': {'x': lin, 'y': 0.0, 'z': 0.0},
+        'angular': {'x': 0.0, 'y': 0.0, 'z': ang},
+      },
     });
   }
 
@@ -459,47 +509,128 @@ class _DashboardPageState extends State<DashboardPage> {
 
   @override
   Widget build(BuildContext context) {
+    const tabs = [
+      (Icons.terminal, 'Launcher'),
+      (Icons.videocam, 'Camera'),
+      (Icons.person_search, 'YOLO'),
+      (Icons.map, 'Map'),
+      (Icons.list_alt, 'Activity'),
+      (Icons.monitor_heart, 'Status'),
+      (Icons.control_camera, 'Drive'),
+    ];
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Surveillance Tracker Bot — Control & Auto-Mapping'),
-        actions: [
-          SizedBox(
-            width: 210,
-            child: TextField(
-              controller: _urlCtrl,
-              decoration: const InputDecoration(
-                isDense: true,
-                border: OutlineInputBorder(),
-                labelText: 'ROSBridge WS',
+      body: Column(
+        children: [
+          // Top Header matching EXE
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            color: const Color(0xFF161B22),
+            child: Row(
+              children: [
+                const Text(
+                  'ROS2 Control',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                ),
+                const Spacer(),
+                SizedBox(
+                  width: 200,
+                  child: TextField(
+                    controller: _urlCtrl,
+                    style: const TextStyle(fontSize: 12),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: 'Reconnect ROSBridge',
+                  onPressed: _connect,
+                  icon: const Icon(Icons.refresh),
+                ),
+                const SizedBox(width: 6),
+                Icon(Icons.circle,
+                    size: 10, color: _connected ? Colors.greenAccent : Colors.red),
+                const SizedBox(width: 6),
+                Text(_wsStatus, style: const TextStyle(fontSize: 13)),
+              ],
+            ),
+          ),
+          // 7-Tab Subbar matching EXE
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            color: const Color(0xFF11161D),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: List.generate(tabs.length, (i) {
+                  final active = _tabIndex == i;
+                  return InkWell(
+                    onTap: () => setState(() => _tabIndex = i),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            color: active
+                                ? const Color(0xFF00C2A8)
+                                : Colors.transparent,
+                            width: 2.5,
+                          ),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            tabs[i].$1,
+                            size: 20,
+                            color: active
+                                ? const Color(0xFF00C2A8)
+                                : Colors.white70,
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            tabs[i].$2,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: active
+                                  ? const Color(0xFF00C2A8)
+                                  : Colors.white70,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            onPressed: _connect,
-            icon: Icon(_connected ? Icons.link : Icons.link_off),
-            label: Text(_connected ? 'Connected' : 'Connect'),
-          ),
-          const SizedBox(width: 12),
-        ],
-      ),
-      body: Column(
-        children: [
-          _buildControlBar(),
           if (_localizationError.isNotEmpty && !_localizationReady)
             Container(
               width: double.infinity,
               color: Colors.red.shade900.withValues(alpha: 0.7),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Text('Status Alert: $_localizationError',
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Text('Localization Alert: $_localizationError',
+                  style: const TextStyle(fontSize: 12)),
             ),
           Expanded(
-            child: Row(
+            child: IndexedStack(
+              index: _tabIndex,
               children: [
-                Expanded(flex: 3, child: _buildMapPanel()),
-                const VerticalDivider(width: 1),
-                Expanded(flex: 2, child: _buildCamerasPanel()),
+                _buildLauncherTab(),
+                _buildCameraTab(),
+                _buildYoloTab(),
+                _buildMapTab(),
+                _buildActivityTab(),
+                _buildStatusTab(),
+                _buildDriveTab(),
               ],
             ),
           ),
@@ -508,128 +639,210 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  Widget _buildControlBar() {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      color: const Color(0xFF161B22),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          _chip('WS', _wsStatus, _connected ? Colors.teal : Colors.red),
-          _chip('Orchestrator', _orchestratorState, Colors.blueGrey),
-          _chip(
-            'Localization',
-            '$_localizationState (${_localizationReady ? "READY" : "NOT READY"})',
-            _localizationReady ? Colors.green : Colors.orange,
-          ),
-          _chip('Pose', _poseSource,
-              _poseSource == 'AMCL' ? Colors.green : Colors.amber),
-          _chip('Explorer', _explorationStatus, Colors.indigo),
-          _chip('Nav', _navStatus, Colors.cyan),
-          _chip('Human', _personActivity,
-              _personActivity == 'Staying' ? Colors.redAccent : Colors.teal),
-          const SizedBox(width: 12),
-          FilledButton.tonalIcon(
-            onPressed: () => _publishString('/orchestrator_cmd', 'remap'),
-            icon: const Icon(Icons.explore),
-            label: const Text('Start Auto-Map (SLAM)'),
-          ),
-          FilledButton.tonalIcon(
-            onPressed: () =>
-                _publishString('/orchestrator_cmd', 'save_and_switch'),
-            icon: const Icon(Icons.save),
-            label: const Text('Save Map & Switch to AMCL'),
-          ),
-          OutlinedButton(
-            onPressed: () => _publishString(
-              '/exploration_cmd',
-              _explorationStatus == 'paused' ? 'resume' : 'pause',
+  Widget _buildLauncherTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('Auto-Mapping & Mode Orchestration',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () => _publishString('/orchestrator_cmd', 'remap'),
+              icon: const Icon(Icons.explore),
+              label: const Text('Start Auto-Map (SLAM)'),
             ),
-            child: Text(_explorationStatus == 'paused' ? 'Resume' : 'Pause'),
+            FilledButton.tonalIcon(
+              onPressed: () =>
+                  _publishString('/orchestrator_cmd', 'save_and_switch'),
+              icon: const Icon(Icons.save),
+              label: const Text('Save Map & Switch to AMCL'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _publishString(
+                '/exploration_cmd',
+                _explorationStatus == 'paused' ? 'resume' : 'pause',
+              ),
+              icon: Icon(_explorationStatus == 'paused'
+                  ? Icons.play_arrow
+                  : Icons.pause),
+              label: Text(_explorationStatus == 'paused' ? 'Resume' : 'Pause'),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+              onPressed: () {
+                _publishString('/orchestrator_cmd', 'stop');
+                _publishCmdVel(0.0, 0.0);
+              },
+              icon: const Icon(Icons.stop),
+              label: const Text('Emergency STOP'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        _statusTile('Orchestrator State', _orchestratorState),
+        _statusTile('Localization State',
+            '$_localizationState (ready=$_localizationReady)'),
+        _statusTile('Exploration Status', _explorationStatus),
+        _statusTile('Navigation Status', _navStatus),
+        _statusTile('Human Activity', _personActivity),
+      ],
+    );
+  }
+
+  Widget _buildCameraTab() {
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          Expanded(
+              child: _cameraCard('Overhead / Upper View',
+                  _overheadRawJpeg ?? _yoloOverheadJpeg)),
+          const SizedBox(width: 10),
+          Expanded(
+              child: _cameraCard(
+                  'Corner / Main Room View', _cornerRawJpeg ?? _yoloCornerJpeg)),
+          const SizedBox(width: 10),
+          Expanded(child: _cameraCard('TurtleBot3 Onboard Live', _tb3Jpeg)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildYoloTab() {
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Chip(
+                label: Text('Detected Activity: $_personActivity'),
+                backgroundColor: _personActivity == 'Staying'
+                    ? Colors.red.withValues(alpha: 0.3)
+                    : Colors.teal.withValues(alpha: 0.3),
+              ),
+              const SizedBox(width: 12),
+              Text('Nav Status: $_navStatus'),
+            ],
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
-            onPressed: () {
-              _publishString('/orchestrator_cmd', 'stop');
-              _sendJson({
-                'op': 'publish',
-                'topic': '/stop_robot',
-                'msg': {'data': true},
-              });
-            },
-            child: const Text('STOP'),
+          const SizedBox(height: 10),
+          Expanded(
+            child: Row(
+              children: [
+                Expanded(
+                    child: _cameraCard('YOLO Overhead', _yoloOverheadJpeg)),
+                const SizedBox(width: 12),
+                Expanded(child: _cameraCard('YOLO Corner', _yoloCornerJpeg)),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _chip(String label, String val, Color color) {
-    return Chip(
-      backgroundColor: color.withValues(alpha: 0.22),
-      side: BorderSide(color: color.withValues(alpha: 0.6)),
-      label: Text('$label: $val', style: const TextStyle(fontSize: 12)),
-    );
-  }
-
-  Widget _buildMapPanel() {
-    return Column(
+  Widget _buildMapTab() {
+    return Row(
       children: [
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
+        // Left panel matching EXE Mode + Robot telemetry
+        Container(
+          width: 260,
+          color: const Color(0xFF161B22),
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SegmentedButton<MapToolMode>(
-                segments: const [
-                  ButtonSegment(
-                      value: MapToolMode.sendGoal, label: Text('Tap: Goal')),
-                  ButtonSegment(
-                      value: MapToolMode.setInitialPose,
-                      label: Text('Tap: Set Start Pose')),
+              const Text('Mode', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: const Text('Pan'),
+                    selected: _toolMode == MapToolMode.pan,
+                    onSelected: (_) => setState(() => _toolMode = MapToolMode.pan),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Send goal'),
+                    selected: _toolMode == MapToolMode.sendGoal,
+                    onSelected: (_) =>
+                        setState(() => _toolMode = MapToolMode.sendGoal),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Set start pose'),
+                    selected: _toolMode == MapToolMode.setInitialPose,
+                    onSelected: (_) =>
+                        setState(() => _toolMode = MapToolMode.setInitialPose),
+                  ),
                 ],
-                selected: {_toolMode},
-                onSelectionChanged: (s) => setState(() => _toolMode = s.first),
               ),
+              const Divider(height: 24),
+              const Text('Robot', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              _kv('Pose from', _poseSource),
+              _kv('Position',
+                  '${_robotX.toStringAsFixed(2)}, ${_robotY.toStringAsFixed(2)} m'),
+              _kv('Heading',
+                  '${(_robotYaw * 180 / pi).toStringAsFixed(0)}°'),
+              _kv('Nav status', _navStatus),
+              _kv('Localization',
+                  _localizationReady ? 'READY' : _localizationState),
+              const Divider(height: 24),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _goalXCtrl,
+                      decoration: const InputDecoration(
+                          isDense: true,
+                          labelText: 'X (m)',
+                          border: OutlineInputBorder()),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: TextField(
+                      controller: _goalYCtrl,
+                      decoration: const InputDecoration(
+                          isDense: true,
+                          labelText: 'Y (m)',
+                          border: OutlineInputBorder()),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               SizedBox(
-                width: 75,
-                child: TextField(
-                  controller: _goalXCtrl,
-                  decoration: const InputDecoration(
-                      isDense: true, labelText: 'X (m)', border: OutlineInputBorder()),
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _canDispatchGoals
+                      ? () => _publishGoal(
+                            double.tryParse(_goalXCtrl.text) ?? 0.0,
+                            double.tryParse(_goalYCtrl.text) ?? 0.0,
+                          )
+                      : null,
+                  child: const Text('Send Goal'),
                 ),
-              ),
-              SizedBox(
-                width: 75,
-                child: TextField(
-                  controller: _goalYCtrl,
-                  decoration: const InputDecoration(
-                      isDense: true, labelText: 'Y (m)', border: OutlineInputBorder()),
-                ),
-              ),
-              FilledButton(
-                onPressed: _canDispatchGoals
-                    ? () {
-                        final x = double.tryParse(_goalXCtrl.text) ?? 0.0;
-                        final y = double.tryParse(_goalYCtrl.text) ?? 0.0;
-                        _publishGoal(x, y);
-                      }
-                    : null,
-                child: const Text('Go'),
               ),
             ],
           ),
         ),
+        const VerticalDivider(width: 1),
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
               return GestureDetector(
                 onTapUp: (details) {
-                  if (_mapWidth <= 0 || _mapHeight <= 0) return;
+                  if (_mapWidth <= 0 ||
+                      _mapHeight <= 0 ||
+                      _toolMode == MapToolMode.pan) {
+                    return;
+                  }
                   final wx = _mapOriginX +
                       (details.localPosition.dx / constraints.maxWidth) *
                           (_mapWidth * _mapRes);
@@ -642,26 +855,28 @@ class _DashboardPageState extends State<DashboardPage> {
                     _publishInitialPose(wx, wy);
                   }
                 },
-                child: Container(
-                  color: const Color(0xFF0D1117),
-                  width: double.infinity,
-                  height: double.infinity,
-                  child: CustomPaint(
-                    painter: _MapPainter(
-                      mapImage: _mapImage,
-                      mapWidth: _mapWidth,
-                      mapHeight: _mapHeight,
-                      mapRes: _mapRes,
-                      originX: _mapOriginX,
-                      originY: _mapOriginY,
-                      robotX: _robotX,
-                      robotY: _robotY,
-                      robotYaw: _robotYaw,
-                      trail: _trail,
-                      scanPts: _scanWorldPts,
-                      plannedPath: _plannedPath,
-                      smoothedPath: _smoothedPath,
-                      goalPoint: _goalPoint,
+                child: ClipRect(
+                  child: Container(
+                    color: const Color(0xFF0D1117),
+                    width: double.infinity,
+                    height: double.infinity,
+                    child: CustomPaint(
+                      painter: _MapPainter(
+                        mapImage: _mapImage,
+                        mapWidth: _mapWidth,
+                        mapHeight: _mapHeight,
+                        mapRes: _mapRes,
+                        originX: _mapOriginX,
+                        originY: _mapOriginY,
+                        robotX: _robotX,
+                        robotY: _robotY,
+                        robotYaw: _robotYaw,
+                        trail: _trail,
+                        scanPts: _scanWorldPts,
+                        plannedPath: _plannedPath,
+                        smoothedPath: _smoothedPath,
+                        goalPoint: _goalPoint,
+                      ),
                     ),
                   ),
                 ),
@@ -673,16 +888,158 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  Widget _buildCamerasPanel() {
+  Widget _buildActivityTab() {
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: _activityLog.length,
+      itemBuilder: (_, i) => ListTile(
+        dense: true,
+        leading: const Icon(Icons.directions_walk, size: 18),
+        title: Text(_activityLog[i]),
+      ),
+    );
+  }
+
+  Widget _buildStatusTab() {
     return ListView(
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(16),
       children: [
-        _cameraCard('Overhead / Upper View', _overheadJpeg),
-        const SizedBox(height: 8),
-        _cameraCard('Corner / Main Room View', _cornerJpeg),
-        const SizedBox(height: 8),
-        _cameraCard('TurtleBot3 Onboard Live', _tb3Jpeg),
+        _statusTile('ROSBridge WebSocket', _wsStatus),
+        _statusTile('Orchestrator (/orchestrator_state)', _orchestratorState),
+        _statusTile('Localization (/localization_state)', _localizationState),
+        _statusTile('Localization Ready', _localizationReady.toString()),
+        _statusTile('Localization Error',
+            _localizationError.isEmpty ? 'None' : _localizationError),
+        _statusTile('Exploration (/exploration_status)', _explorationStatus),
+        _statusTile('Navigation (/nav_status)', _navStatus),
+        _statusTile('Pose Source', _poseSource),
+        _statusTile(
+            'Map Dimensions', '${_mapWidth}x$_mapHeight @ ${_mapRes}m'),
       ],
+    );
+  }
+
+  Widget _buildDriveTab() {
+    return Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: _cameraCard(
+                'TurtleBot3 Onboard Camera (/tb3_camera/image_raw/compressed)',
+                _tb3Jpeg),
+          ),
+        ),
+        Container(
+          width: 280,
+          color: const Color(0xFF161B22),
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Odometry',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              _kv('Position',
+                  'x ${_robotX.toStringAsFixed(2)} m  y ${_robotY.toStringAsFixed(2)} m'),
+              _kv('Heading',
+                  '${(_robotYaw * 180 / pi).toStringAsFixed(0)}°'),
+              _kv('Measured',
+                  '${_measLin.toStringAsFixed(2)} m/s  ${_measAng.toStringAsFixed(2)} rad/s'),
+              _kv('Command',
+                  '${_cmdLin.toStringAsFixed(2)} m/s  ${_cmdAng.toStringAsFixed(2)} rad/s'),
+              const Spacer(),
+              Center(
+                child: Column(
+                  children: [
+                    IconButton.filledTonal(
+                      onPressed: () => _publishCmdVel(_teleopLin, 0.0),
+                      icon: const Icon(Icons.keyboard_arrow_up),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton.filledTonal(
+                          onPressed: () => _publishCmdVel(0.0, _teleopAng),
+                          icon: const Icon(Icons.rotate_left),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                              backgroundColor: Colors.red.shade600),
+                          onPressed: () => _publishCmdVel(0.0, 0.0),
+                          child: const Text('STOP'),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.filledTonal(
+                          onPressed: () => _publishCmdVel(0.0, -_teleopAng),
+                          icon: const Icon(Icons.rotate_right),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    IconButton.filledTonal(
+                      onPressed: () => _publishCmdVel(-_teleopLin, 0.0),
+                      icon: const Icon(Icons.keyboard_arrow_down),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              const Text('Speed',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              Text('Linear: ${_teleopLin.toStringAsFixed(2)} m/s'),
+              Slider(
+                min: 0.05,
+                max: 0.30,
+                value: _teleopLin,
+                onChanged: (v) => setState(() => _teleopLin = v),
+              ),
+              Text('Angular: ${_teleopAng.toStringAsFixed(2)} rad/s'),
+              Slider(
+                min: 0.2,
+                max: 1.5,
+                value: _teleopAng,
+                onChanged: (v) => setState(() => _teleopAng = v),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kv(String k, String v) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(k, style: const TextStyle(color: Colors.white60, fontSize: 12)),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              v,
+              textAlign: TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusTile(String title, String val) {
+    return Card(
+      child: ListTile(
+        title: Text(title),
+        trailing: Text(val,
+            style: const TextStyle(
+                color: Color(0xFF00C2A8), fontWeight: FontWeight.w600)),
+      ),
     );
   }
 
@@ -695,13 +1052,14 @@ class _DashboardPageState extends State<DashboardPage> {
           children: [
             Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
-            AspectRatio(
-              aspectRatio: 4 / 3,
+            Expanded(
               child: Container(
+                width: double.infinity,
                 color: Colors.black,
                 alignment: Alignment.center,
                 child: jpeg != null
-                    ? Image.memory(jpeg, fit: BoxFit.contain, gaplessPlayback: true)
+                    ? Image.memory(jpeg,
+                        fit: BoxFit.contain, gaplessPlayback: true)
                     : const Text('Waiting for stream...',
                         style: TextStyle(color: Colors.white54)),
               ),
@@ -768,9 +1126,10 @@ class _MapPainter extends CustomPainter {
 
     if (mapWidth <= 0 || mapHeight <= 0) return;
 
-    // Trail
     if (trail.length > 1) {
-      final p = Path()..moveTo(_toCanvas(trail.first, size).dx, _toCanvas(trail.first, size).dy);
+      final p = Path()
+        ..moveTo(
+            _toCanvas(trail.first, size).dx, _toCanvas(trail.first, size).dy);
       for (final pt in trail.skip(1)) {
         final c = _toCanvas(pt, size);
         p.lineTo(c.dx, c.dy);
@@ -784,24 +1143,19 @@ class _MapPainter extends CustomPainter {
       );
     }
 
-    // Planned path (cyan)
     _drawPath(canvas, size, plannedPath, Colors.cyanAccent, 2.2);
-    // Smoothed path (green)
     _drawPath(canvas, size, smoothedPath, Colors.greenAccent, 3.0);
 
-    // LaserScan points
     final scanPaint = Paint()..color = Colors.redAccent;
     for (final pt in scanPts) {
       canvas.drawCircle(_toCanvas(pt, size), 2.0, scanPaint);
     }
 
-    // Goal marker
     if (goalPoint != null) {
       final gc = _toCanvas(goalPoint!, size);
       canvas.drawCircle(gc, 7, Paint()..color = Colors.amberAccent);
     }
 
-    // Robot pose + heading arrow
     final rc = _toCanvas(Offset(robotX, robotY), size);
     canvas.drawCircle(rc, 7, Paint()..color = const Color(0xFF00C2A8));
     final tip = Offset(rc.dx + 14 * cos(-robotYaw), rc.dy + 14 * sin(-robotYaw));
@@ -814,7 +1168,8 @@ class _MapPainter extends CustomPainter {
     );
   }
 
-  void _drawPath(Canvas canvas, Size size, List<Offset> pts, Color color, double w) {
+  void _drawPath(
+      Canvas canvas, Size size, List<Offset> pts, Color color, double w) {
     if (pts.length < 2) return;
     final p = Path();
     final first = _toCanvas(pts.first, size);

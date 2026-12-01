@@ -12,8 +12,9 @@ All notable changes and verification outcomes are documented in this file.
   - Added `-Mode web` to `launch_project.ps1` serving `flutter_ui/build/web` on `http://localhost:8085`.
 
 ### Verification
-- `flutter analyze`: **No issues found**.
-- `flutter build web --release`: **Built `flutter_ui/build/web` cleanly**.
+- `flutter analyze`: **No issues found**; `flutter test`: **1 passed**.
+- `flutter build web --release`: **Built `flutter_ui/build/web` cleanly** (7-tab EXE-matched dashboard: `Launcher`, `Camera`, `YOLO`, `Map`, `Activity`, `Status`, `Drive` with teleop D-Pad & speed sliders).
+- Live WSL verification (`rosbridge:=true`): all 4 compressed camera topics streamed live (`tb3: 119`, `legacy_tb3: 119`, `overhead: 361`, `corner: 119`).
 
 ## [Milestone 18] - 2026-12-01: Module 3 — Safe SLAM-to-AMCL Handover & Mode Orchestrator
 
