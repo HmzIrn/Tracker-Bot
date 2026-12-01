@@ -175,7 +175,10 @@ def test_localization_gate_state_machine():
     )
     assert state == "localized" and ready and not seed and err == ""
 
-    state, ready, err, _ = gate.evaluate(
+    # Stale AMCL before initial localization -> awaiting_initial_pose
+    gate_pre = LocalizationGateCore(nav_mode="localize", amcl_freshness_sec=3.0)
+    gate_pre.initial_pose_sent = True
+    state, ready, err, seed = gate_pre.evaluate(
         ReadinessSnapshot(
             map_valid=True,
             has_map=True,
@@ -186,7 +189,71 @@ def test_localization_gate_state_machine():
             amcl_age_sec=5.5,
         )
     )
-    assert state == "awaiting_initial_pose" and not ready and "stale" in err
+    assert state == "awaiting_initial_pose" and not ready and not seed and "stale" in err
+
+    # Stationary after localization (map->odom TF still live) must stay localized without re-seeding
+    state, ready, err, seed = gate.evaluate(
+        ReadinessSnapshot(
+            map_valid=True,
+            has_map=True,
+            has_scan=True,
+            has_odom=True,
+            has_odom_tf=True,
+            has_map_odom_tf=True,
+            amcl_age_sec=5.5,
+        )
+    )
+    assert state == "localized" and ready and not seed and err == ""
+
+
+def test_integrated_path_planning_pipeline_on_sim_world():
+    from custom_navigation.map_loader import from_occupancy_data
+    from custom_navigation.path_finder import PathFinder
+    from custom_navigation.path_smoother import PathSmoother, headings
+
+    occ = _load_pgm(SIM_WORLD_PGM)
+    gm = from_occupancy_data(
+        occ.ravel().tolist(),
+        width=occ.shape[1],
+        height=occ.shape[0],
+        resolution=0.05,
+        origin_x=-8.5,
+        origin_y=-8.5,
+        robot_radius=0.22,
+        safety_margin=0.03,
+        occupied_thresh=50,
+        treat_unknown_as_occupied=True,
+    )
+    finder = PathFinder(gm, heuristic="octile")
+    res = finder.find_path((6.2, 6.0), (0.0, 0.0), snap=True)
+    assert res.nodes_expanded > 0
+    assert len(res.waypoints_xy) >= 2
+
+    smoother = PathSmoother(method="cubic", num_points=160, max_gap=0.4)
+    smoothed_xy, _note = smoother.smooth(
+        res.waypoints_xy, is_free=gm.is_free_world, fallback_xy=res.raw_xy
+    )
+    assert smoothed_xy.shape == (160, 2)
+    yaws = headings(smoothed_xy)
+    assert len(yaws) == 160
+    for px, py in smoothed_xy:
+        assert gm.is_free_world(float(px), float(py))
+
+    traj = [(float(x), float(y), float(t)) for (x, y), t in zip(smoothed_xy, yaws)]
+    ctrl = SmartPathControllerCore(controller_mode="hybrid", goal_tolerance=0.16)
+    ctrl.set_path(traj)
+    x, y, yaw = 6.2, 6.0, 0.0
+    dt = 0.05
+    status = "following"
+    for _ in range(1500):
+        v, w, status = ctrl.compute_velocity(x, y, yaw, dt=dt)
+        if status == "reached":
+            break
+        x += v * math.cos(yaw) * dt
+        y += v * math.sin(yaw) * dt
+        yaw = math.atan2(math.sin(yaw + w * dt), math.cos(yaw + w * dt))
+    assert status == "reached"
+    assert math.hypot(x - 0.0, y - 0.0) <= 0.25
 
 
 def test_frontier_explorer_finds_reachable_clusters_and_respects_blacklist():

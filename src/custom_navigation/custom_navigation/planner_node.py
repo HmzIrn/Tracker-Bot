@@ -13,9 +13,8 @@ from rclpy.node import Node
 from std_msgs.msg import Bool, String
 import tf2_ros
 
-from custom_navigation.astar import AStarPlanner
-from custom_navigation.grid_map import GridMap
-from custom_navigation.pruner import WaypointPruner, has_line_of_sight
+from custom_navigation.map_loader import GridMap, from_occupancy_data
+from custom_navigation.path_finder import PathFinder, PlanningError
 from custom_navigation.ros_utils import (
     lookup_robot_pose,
     make_pose_stamped,
@@ -25,7 +24,7 @@ from custom_navigation.ros_utils import (
 
 
 def compute_standoff_goal(
-    grid_map: GridMap,
+    grid_map,
     robot_xy: Tuple[float, float],
     human_xy: Tuple[float, float],
     standoff_m: float,
@@ -45,10 +44,19 @@ def compute_standoff_goal(
     ux, uy = dx / dist, dy / dist
     cx = hx + ux * standoff_m
     cy = hy + uy * standoff_m
+
+    if hasattr(grid_map, "world_to_cell"):
+        gr, gc = grid_map.world_to_cell(cx, cy)
+        if grid_map.is_free_cell(gr, gc):
+            return cx, cy
+        snapped = grid_map.nearest_traversable(gr, gc)
+        if snapped is not None and math.hypot(snapped[0] - gr, snapped[1] - gc) <= snap_radius_cells:
+            return grid_map.cell_to_world(*snapped)
+        return hx, hy
+
     gr, gc = grid_map.world_to_grid(cx, cy)
     if grid_map.is_free(gr, gc):
         return cx, cy
-
     snapped = grid_map.nearest_free_cell(gr, gc, max_radius_cells=snap_radius_cells)
     if snapped is not None:
         return grid_map.grid_to_world(*snapped)
@@ -79,11 +87,14 @@ class IAStarPlannerNode(Node):
     def __init__(self) -> None:
         super().__init__("planner_node")
         self.declare_parameter("map_frame", "map")
-        self.declare_parameter("inflation_radius_m", 0.30)
+        self.declare_parameter("robot_radius_m", 0.22)
+        self.declare_parameter("safety_margin_m", 0.03)
+        self.declare_parameter("inflation_radius_m", 0.25)
         self.declare_parameter("occupied_thresh", 50)
         self.declare_parameter("treat_unknown_as_occupied", False)
-        self.declare_parameter("clearance_weight", 0.25)
-        self.declare_parameter("clearance_margin_m", 0.65)
+        self.declare_parameter("heuristic", "octile")
+        self.declare_parameter("prune_margin", 0)
+        self.declare_parameter("snap_to_free", True)
         self.declare_parameter("snap_radius_cells", 20)
         self.declare_parameter("approach_standoff_m", 0.75)
         self.declare_parameter("replan_interval_sec", 2.0)
@@ -91,20 +102,25 @@ class IAStarPlannerNode(Node):
         self.declare_parameter("require_localized", True)
 
         self.map_frame = str(self.get_parameter("map_frame").value)
-        self.inflation_radius_m = float(self.get_parameter("inflation_radius_m").value)
+        self.robot_radius_m = float(self.get_parameter("robot_radius_m").value)
+        self.safety_margin_m = float(self.get_parameter("safety_margin_m").value)
+        inflation_param = float(self.get_parameter("inflation_radius_m").value)
+        if self.robot_radius_m + self.safety_margin_m <= 0.0 and inflation_param > 0.0:
+            self.robot_radius_m = inflation_param
+            self.safety_margin_m = 0.0
         self.occupied_thresh = int(self.get_parameter("occupied_thresh").value)
         self.treat_unknown = bool(self.get_parameter("treat_unknown_as_occupied").value)
+        self.heuristic = str(self.get_parameter("heuristic").value)
+        self.prune_margin = int(self.get_parameter("prune_margin").value)
+        self.snap_to_free = bool(self.get_parameter("snap_to_free").value)
         self.snap_radius = int(self.get_parameter("snap_radius_cells").value)
         self.approach_standoff_m = float(self.get_parameter("approach_standoff_m").value)
         self.replan_interval_sec = float(self.get_parameter("replan_interval_sec").value)
         self.replan_deviation_m = float(self.get_parameter("replan_deviation_m").value)
         self.require_localized = bool(self.get_parameter("require_localized").value)
 
-        self.planner = AStarPlanner(
-            clearance_weight=float(self.get_parameter("clearance_weight").value),
-            clearance_margin_m=float(self.get_parameter("clearance_margin_m").value),
-        )
         self.grid_map: Optional[GridMap] = None
+        self.path_finder: Optional[PathFinder] = None
         self.amcl_pose: Optional[Tuple[float, float, float]] = None
         self.odom_pose: Optional[Tuple[float, float, float]] = None
         self.localization_ready: Optional[bool] = None
@@ -131,8 +147,8 @@ class IAStarPlannerNode(Node):
             self.create_timer(self.replan_interval_sec, self._replan_timer_cb)
 
         self.get_logger().info(
-            f"IAStarPlannerNode ready (standoff={self.approach_standoff_m:.2f}m, "
-            f"replan={self.replan_interval_sec:.1f}s)"
+            f"IAStarPlannerNode ready (heuristic={self.heuristic}, "
+            f"standoff={self.approach_standoff_m:.2f}m, replan={self.replan_interval_sec:.1f}s)"
         )
 
     def _publish_status(self, status: str) -> None:
@@ -153,16 +169,22 @@ class IAStarPlannerNode(Node):
             self._plan_to(gx, gy)
 
     def _map_cb(self, msg: OccupancyGrid) -> None:
-        self.grid_map = GridMap.from_occupancy_data(
+        self.grid_map = from_occupancy_data(
             msg.data,
             width=msg.info.width,
             height=msg.info.height,
             resolution=msg.info.resolution,
             origin_x=msg.info.origin.position.x,
             origin_y=msg.info.origin.position.y,
-            inflation_radius_m=self.inflation_radius_m,
+            robot_radius=self.robot_radius_m,
+            safety_margin=self.safety_margin_m,
             occupied_thresh=self.occupied_thresh,
             treat_unknown_as_occupied=self.treat_unknown,
+        )
+        self.path_finder = PathFinder(
+            self.grid_map,
+            heuristic=self.heuristic,
+            prune_margin=self.prune_margin,
         )
         if self.pending_goal is not None:
             gx, gy = self.pending_goal
@@ -189,12 +211,12 @@ class IAStarPlannerNode(Node):
         return self.odom_pose
 
     def _path_needs_replan(self) -> bool:
-        if self.grid_map is None or len(self.last_planned_path) < 2:
+        if self.path_finder is None or len(self.last_planned_path) < 2:
             return False
         for i in range(len(self.last_planned_path) - 1):
-            r0, c0 = self.grid_map.world_to_grid(*self.last_planned_path[i])
-            r1, c1 = self.grid_map.world_to_grid(*self.last_planned_path[i + 1])
-            if not has_line_of_sight(self.grid_map, r0, c0, r1, c1):
+            if not self.path_finder.has_line_of_sight_world(
+                self.last_planned_path[i], self.last_planned_path[i + 1]
+            ):
                 return True
         return False
 
@@ -250,17 +272,23 @@ class IAStarPlannerNode(Node):
         )
 
         self._publish_status("planning")
-        raw_path = self.planner.plan_world(
-            self.grid_map, (sx, sy), (tx, ty), snap_radius_cells=self.snap_radius
-        )
-        if not raw_path:
+        if self.path_finder is None:
+            self.path_finder = PathFinder(
+                self.grid_map,
+                heuristic=self.heuristic,
+                prune_margin=self.prune_margin,
+            )
+
+        try:
+            found = self.path_finder.find_path((sx, sy), (tx, ty), snap=self.snap_to_free)
+        except PlanningError as exc:
             self.get_logger().error(
-                f"A* failed from ({sx:.2f}, {sy:.2f}) to ({tx:.2f}, {ty:.2f})."
+                f"A* failed from ({sx:.2f}, {sy:.2f}) to ({tx:.2f}, {ty:.2f}): {exc}"
             )
             self._publish_status("failed")
             return
 
-        pruned = WaypointPruner.prune_world(self.grid_map, raw_path)
+        pruned = [(float(x), float(y)) for x, y in found.waypoints_xy]
         self.last_planned_path = list(pruned)
 
         path_msg = Path()
@@ -276,7 +304,8 @@ class IAStarPlannerNode(Node):
         self.path_pub.publish(path_msg)
         self.get_logger().info(
             f"Planned path ({sx:.2f},{sy:.2f})->({tx:.2f},{ty:.2f}) [human ({gx:.2f},{gy:.2f})]: "
-            f"{len(raw_path)} raw -> {len(pruned)} LOS waypoints"
+            f"{found.nodes_expanded} nodes in {found.search_time * 1000:.1f} ms, "
+            f"{len(found.raw_xy)} raw -> {len(pruned)} LOS waypoints"
         )
 
 

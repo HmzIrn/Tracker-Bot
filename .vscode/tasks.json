@@ -365,6 +365,110 @@
         "clear": true
       },
       "problemMatcher": []
+    },
+    {
+      "label": "Sim+Nav: Headless Sim + AMCL + Custom Nav + RViz (internal)",
+      "type": "process",
+      "hide": true,
+      "command": "bash",
+      "args": [
+        "-lc",
+        "unset LD_LIBRARY_PATH LD_PRELOAD GTK_PATH GTK_EXE_PREFIX GIO_MODULE_PATH GTK_IM_MODULE_FILE && export ROS_DOMAIN_ID=30 && source /opt/ros/jazzy/setup.bash && if [ ! -f install/setup.bash ]; then colcon build --symlink-install; fi && source install/setup.bash && ros2 launch surveillance_sim surveillance_world.launch.py headless:=true bridge_clock:=true robot:=true localization:=true nav:=true rviz:=true"
+      ],
+      "windows": {
+        "command": "wsl",
+        "args": [
+          "-d",
+          "Ubuntu-24.04",
+          "--cd",
+          "${workspaceFolder}",
+          "bash",
+          "-lc",
+          "export ROS_DOMAIN_ID=30 && export GALLIUM_DRIVER=d3d12 && export MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA && source /opt/ros/jazzy/setup.bash && if [ ! -f install/setup.bash ]; then colcon build --symlink-install; fi && source install/setup.bash && ros2 launch surveillance_sim surveillance_world.launch.py headless:=true bridge_clock:=true robot:=true localization:=true nav:=true rviz:=true"
+        ]
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Sim+Nav: YOLO Inference Node (internal)",
+      "type": "process",
+      "hide": true,
+      "command": "bash",
+      "args": [
+        "-lc",
+        "sleep 10 && unset LD_LIBRARY_PATH LD_PRELOAD && export ROS_DOMAIN_ID=30 && source /opt/ros/jazzy/setup.bash && source install/setup.bash && if [ -d ~/yolo_env ]; then source ~/yolo_env/bin/activate; else source ~/yolo_venv/bin/activate; fi && ros2 run vision_perception yolo_node"
+      ],
+      "windows": {
+        "command": "wsl",
+        "args": [
+          "-d",
+          "Ubuntu-24.04",
+          "--cd",
+          "${workspaceFolder}",
+          "bash",
+          "-lc",
+          "sleep 10 && export ROS_DOMAIN_ID=30 && source /opt/ros/jazzy/setup.bash && source install/setup.bash && if [ -d ~/yolo_env ]; then source ~/yolo_env/bin/activate; else source ~/yolo_venv/bin/activate; fi && ros2 run vision_perception yolo_node"
+        ]
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Sim+Nav: Topic Monitor (internal)",
+      "type": "process",
+      "hide": true,
+      "command": "bash",
+      "args": [
+        "-lc",
+        "sleep 12 && unset LD_LIBRARY_PATH LD_PRELOAD && export ROS_DOMAIN_ID=30 && source /opt/ros/jazzy/setup.bash && source install/setup.bash && python3 scripts/monitor_topics.py"
+      ],
+      "windows": {
+        "command": "wsl",
+        "args": [
+          "-d",
+          "Ubuntu-24.04",
+          "--cd",
+          "${workspaceFolder}",
+          "bash",
+          "-lc",
+          "sleep 15 && export ROS_DOMAIN_ID=30 && source /opt/ros/jazzy/setup.bash && source install/setup.bash && trap 'kill 0' EXIT && echo '--- Monitoring /localization_state, /goal_pose, and /nav_status ---' && (ros2 topic echo /localization_state | sed -u 's/^/[loc] /') & (ros2 topic echo /goal_pose | sed -u 's/^/[goal] /') & (ros2 topic echo /nav_status | sed -u 's/^/[nav] /') & wait"
+        ]
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "ROS 2: Headless Sim + Nav + YOLO + Topic Monitor",
+      "dependsOn": [
+        "Sim+Nav: Headless Sim + AMCL + Custom Nav + RViz (internal)",
+        "Sim+Nav: YOLO Inference Node (internal)",
+        "Sim+Nav: Topic Monitor (internal)"
+      ],
+      "dependsOrder": "parallel",
+      "detail": "Launches headless Gazebo + AMCL + integrated custom_navigation + RViz2, YOLO perception, and a live topic monitor in 3 terminals.",
+      "problemMatcher": []
     }
   ]
 }

@@ -43,6 +43,7 @@ class LocalizationGateCore:
         self.error: str = ""
         self.ready: bool = False
         self.initial_pose_sent: bool = False
+        self.ever_localized: bool = False
         self.last_seed_mono: float = -1e9
 
     def evaluate(self, snap: ReadinessSnapshot) -> tuple[str, bool, str, bool]:
@@ -83,6 +84,16 @@ class LocalizationGateCore:
 
         amcl_fresh = snap.amcl_age_sec is not None and snap.amcl_age_sec <= self.amcl_freshness_sec
         if amcl_fresh and snap.has_map_odom_tf:
+            self.ever_localized = True
+            self.state = "localized"
+            self.ready = True
+            self.error = ""
+            return self.state, self.ready, self.error, False
+
+        # AMCL only publishes /amcl_pose when the robot moves (>= update_min_d / update_min_a).
+        # Once initial localization succeeded, keep localized=True as long as map->odom TF is live,
+        # and never re-seed /initialpose back to the spawn point mid-run.
+        if self.ever_localized and snap.has_map_odom_tf:
             self.state = "localized"
             self.ready = True
             self.error = ""
@@ -95,7 +106,7 @@ class LocalizationGateCore:
         else:
             self.error = "Waiting for fresh /amcl_pose and map->odom TF"
 
-        should_seed = not self.initial_pose_sent
+        should_seed = (not self.initial_pose_sent) and (not self.ever_localized)
         return self.state, self.ready, self.error, should_seed
 
 
@@ -233,9 +244,10 @@ class BringupGateNode(Node):
             self._last_published_state = state
             self.get_logger().info(f"Localization state -> {state} (ready={ready})")
 
-        # Re-seed /initialpose every 3.0s while awaiting AMCL activation so early publish isn't lost
+        # Re-seed /initialpose every 3.0s only while awaiting first AMCL activation
         if (
             self.auto_initial_pose
+            and not self.core.ever_localized
             and state == "awaiting_initial_pose"
             and not should_seed
             and (now - self.core.last_seed_mono) >= 3.0
