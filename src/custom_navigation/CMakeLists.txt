@@ -42,4 +42,10 @@ install(PROGRAMS
   RENAME frontier_explorer_node
 )
 
+install(PROGRAMS
+  custom_navigation/auto_map_orchestrator.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME auto_map_manager
+)
+
 ament_package()

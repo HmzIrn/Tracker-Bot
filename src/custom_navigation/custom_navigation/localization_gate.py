@@ -43,6 +43,7 @@ class LocalizationGateCore:
         self.error: str = ""
         self.ready: bool = False
         self.initial_pose_sent: bool = False
+        self.last_seed_mono: float = -1e9
 
     def evaluate(self, snap: ReadinessSnapshot) -> tuple[str, bool, str, bool]:
         """Return (state, ready, error, should_send_initial_pose)."""
@@ -231,6 +232,18 @@ class BringupGateNode(Node):
         if state != self._last_published_state:
             self._last_published_state = state
             self.get_logger().info(f"Localization state -> {state} (ready={ready})")
+
+        # Re-seed /initialpose every 3.0s while awaiting AMCL activation so early publish isn't lost
+        if (
+            self.auto_initial_pose
+            and state == "awaiting_initial_pose"
+            and not should_seed
+            and (now - self.core.last_seed_mono) >= 3.0
+        ):
+            self._publish_initial_pose()
+            self.core.last_seed_mono = now
+        elif should_seed and self.auto_initial_pose:
+            self.core.last_seed_mono = now
 
 
 def main(args=None) -> None:

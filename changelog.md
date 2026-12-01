@@ -2,6 +2,22 @@
 
 All notable changes and verification outcomes are documented in this file.
 
+## [Milestone 18] - 2026-12-01: Module 3 — Safe SLAM-to-AMCL Handover & Mode Orchestrator
+
+### Added & Modified Files
+- **`src/custom_navigation/custom_navigation/auto_map_orchestrator.py` (`auto_map_manager`)**:
+  - Implemented `choose_initial_mode()` and `AutoMapOrchestratorNode` supporting `mapping_mode` (`auto`, `localize_existing`, `create_map`), `existing_map_yaml`, `output_map_prefix`, and `auto_explore_first_run` with strict mutual exclusion between SLAM and AMCL.
+  - Implemented safe SLAM-to-AMCL handover: stops motion, captures final SLAM `map -> base_footprint` pose, validates saved map via `validate_map_yaml()`, cleanly shuts down `slam_toolbox` + `frontier_explorer_node` before launching `map_server` + `amcl`, and transitions `/orchestrator_state` to `localized` once `/localization_ready` is `True`.
+- **`src/custom_navigation/custom_navigation/localization_gate.py`**:
+  - Added 3.0s `/initialpose` re-seeding while in `awaiting_initial_pose` so AMCL receives the initial pose reliably even if `amcl` finishes lifecycle activation after `bringup_gate_node`.
+- **`launch_project.ps1`, `src/custom_navigation/CMakeLists.txt`, `test_custom_navigation.py`**:
+  - Installed `auto_map_manager`, added `-Mode auto` to `launch_project.ps1`, and added `test_orchestrator_mode_selection`.
+
+### Verification
+- `colcon build --symlink-install` passed in both `~/wahab_ros_work` and `Surveillance_Tracker_Bot/ros2_ws`.
+- `pytest -q src/vision_perception src/custom_navigation`: **48 passed in 8.78s**.
+- Live headless handover E2E check (`mapping_mode:=create_map` -> `save_and_switch`): `states=['checking_map', 'mapping', 'saving_map', 'starting_localization', 'localized']`, `ready=True`, validated `/home/harry/maps/handover_test_map.yaml`.
+
 ## [Milestone 17] - 2026-12-01: Module 2 — SLAM-Only Auto-Mapping & Frontier Explorer
 
 ### Added & Modified Files

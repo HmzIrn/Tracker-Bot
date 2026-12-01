@@ -131,6 +131,13 @@ The app starts `yolo_node` with the bare command, no arguments and no stdin. Mod
 - `/exploration_status` (`std_msgs/msg/String`, `TRANSIENT_LOCAL`): `idle` | `exploring` | `paused` | `stopped` | `saving_map` | `completed` | `failed`.
 - Uses `map_saver_cli` with `map_subscribe_transient_local:=true` and validates output `.yaml` + `.pgm` with `validate_map_yaml()`.
 
+### Module 3 Mode Orchestrator & SLAM-to-AMCL Handover [code, verified]
+- Node: `ros2 run custom_navigation auto_map_manager` (or `.\launch_project.ps1 -Mode auto`).
+- Parameters: `mapping_mode` (`auto` | `localize_existing` | `create_map`), `existing_map_yaml` (`~/maps/sim_world.yaml`), `output_map_prefix` (`~/maps/auto_map`), `auto_explore_first_run` (`true`).
+- `/orchestrator_state` (`std_msgs/msg/String`, `TRANSIENT_LOCAL`): `checking_map` | `mapping` | `saving_map` | `starting_localization` | `localized` | `failed` | `stopped`.
+- `/orchestrator_cmd` (`std_msgs/msg/String`): `remap` | `save_and_switch` | `stop`.
+- Handover stops robot motion, captures final SLAM pose, validates saved map, terminates `slam_toolbox` cleanly before launching `map_server` + `amcl`, and waits for `/localization_ready == true`.
+
 `surveillance_sim/launch/robot_mapping.launch.py` provides standalone spawn + `tb3_bridge` + `slam_toolbox` + `rviz2` (`spawn_robot:=true`, `slam:=true`, `rviz:=true`, `use_sim_time:=true`) for attaching to an already-running `surveillance_world` without starting a second Gazebo or `/clock` bridge.
 
 The launch file does not set `ROS_DOMAIN_ID`. Use the same domain for Gazebo bridges, perception, map, robot, and ROS Bridge processes. [code]

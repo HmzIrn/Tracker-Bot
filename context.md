@@ -107,6 +107,7 @@ The `install_nav_to_wsl.sh` script automatically applies this override during sy
 - **smoother_node**: CubicSpline interpolation (160 samples) → `/smoothed_path`
 - **tb3_mpc_controller**: Adaptive Pure-Pursuit+PID (`hybrid` mode) or SLSQP MPC (`mpc` mode) → `/cmd_vel`
 - **frontier_explorer_node** (`frontier_explorer.py`): Autonomous SLAM frontier detector & explorer (`nav_mode:=slam`, `explore:=true`), sends one frontier goal at a time through `planner_node`, supports `/exploration_cmd` (`start`, `pause`, `resume`, `stop`, `save`), publishes `/exploration_status`, and saves validated maps via `map_saver_cli` to `output_map_prefix` (default `~/maps/auto_map`).
+- **auto_map_manager** (`auto_map_orchestrator.py`): Mode orchestrator (`mapping_mode`: `auto` | `localize_existing` | `create_map`, `existing_map_yaml`, `output_map_prefix`, `auto_explore_first_run`) with mutual exclusion between SLAM and AMCL, publishing `/orchestrator_state` and executing safe SLAM-to-AMCL handover (`checking_map -> mapping -> saving_map -> starting_localization -> localized`).
 
 ## ROS Topics Contract
 

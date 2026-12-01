@@ -209,3 +209,17 @@ def test_frontier_explorer_finds_reachable_clusters_and_respects_blacklist():
     # Fully explored map (no -1) returns zero frontiers
     occ_done = np.zeros((80, 80), dtype=np.int16)
     assert find_frontier_candidates(occ_done, gm, robot_xy=(0.0, 0.0), min_cluster_size=5) == []
+
+
+def test_orchestrator_mode_selection(tmp_path):
+    from custom_navigation.auto_map_orchestrator import choose_initial_mode
+
+    sim_yaml = str(REPO_ROOT / "maps" / "sim_world.yaml")
+    missing_yaml = str(tmp_path / "nonexistent.yaml")
+
+    assert choose_initial_mode("localize_existing", sim_yaml)[0] == "localize"
+    assert choose_initial_mode("localize_existing", missing_yaml)[0] == "failed"
+    assert choose_initial_mode("create_map", sim_yaml)[0] == "slam"
+    assert choose_initial_mode("auto", sim_yaml, auto_explore_first_run=True)[0] == "localize"
+    assert choose_initial_mode("auto", missing_yaml, auto_explore_first_run=True)[0] == "slam"
+    assert choose_initial_mode("auto", missing_yaml, auto_explore_first_run=False)[0] == "failed"
