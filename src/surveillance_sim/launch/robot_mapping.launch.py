@@ -178,6 +178,19 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('rosbridge')),
     )
 
+    tb3_cam_compress_node = Node(
+        package='image_transport',
+        executable='republish',
+        name='tb3_cam_compress',
+        output='screen',
+        arguments=['raw', 'compressed'],
+        remappings=[
+            ('in', '/tb3_camera/image_raw'),
+            ('out/compressed', '/tb3_camera/image_raw/compressed'),
+        ],
+        condition=IfCondition(LaunchConfiguration('rosbridge')),
+    )
+
     return LaunchDescription([
         DeclareLaunchArgument(
             'use_sim_time',
@@ -316,5 +329,6 @@ def generate_launch_description():
         localization_launch,
         custom_nav_launch,
         rosbridge_node,
+        tb3_cam_compress_node,
         rviz_node,
     ])

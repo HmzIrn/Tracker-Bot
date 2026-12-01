@@ -186,6 +186,8 @@ cd ~/wahab_ros_work && colcon build --symlink-install && pytest -q
 
 ## Known Limitations
 
+0. **Flutter UI (`../flutter_ui/`)**: Finalized source (`lib/main.dart`) with Auto-Mapping (`Start Auto-Map (SLAM)`, `Save Map & Switch to AMCL`, `Pause`/`Resume`, `STOP`), live `/map` OccupancyGrid, `/amcl_pose` + `/scan` + `/planned_path` + `/smoothed_path`, goal-gating, stamped `/initialpose`, and 3 live camera feeds. Compiled Web release at `../flutter_ui/build/web` (`.\launch_project.ps1 -Mode web`). Windows `.exe` requires Visual Studio C++ (`flutter build windows --release`).
+
 1. **Cannot recompile app.so** — no Flutter SDK on Windows. Must work with hardcoded commands.
 2. **CPU-only inference** — PyTorch CUDA 13.0 vs WSL driver 12.5 mismatch
 3. **App overwrites `~/ros2_launcher/*.sh`** on every start — do not manually edit those scripts

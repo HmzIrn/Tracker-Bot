@@ -2,6 +2,19 @@
 
 All notable changes and verification outcomes are documented in this file.
 
+## [Milestone 19] - 2026-12-01: Module 4 — Finalized Flutter UI (Web Release + Auto-Mapping + 3 Cameras)
+
+### Added & Modified Files
+- **`flutter_ui/lib/main.dart` & `test/widget_test.dart`**:
+  - Built finalized Flutter dashboard (`SurveillanceApp`) connecting to `ws://localhost:9090` (`rosbridge_server`) with live `/map` OccupancyGrid rendering, `/amcl_pose` / `/odom` fallback, `/scan`, `/planned_path` (cyan), `/smoothed_path` (green), stamped `/initialpose`, goal-gating on `/localization_ready`, Auto-Mapping orchestrator controls (`Start Auto-Map (SLAM)`, `Save Map & Switch to AMCL`, `Pause`/`Resume`, `STOP`), and 3 live compressed camera panels (`Overhead`, `Corner`, `TurtleBot3 Onboard`).
+- **`ros2_ws/src/surveillance_sim/launch/robot_mapping.launch.py` & `launch_project.ps1`**:
+  - Added `tb3_cam_compress` (`image_transport republish`) when `rosbridge:=true` for `/tb3_camera/image_raw/compressed`.
+  - Added `-Mode web` to `launch_project.ps1` serving `flutter_ui/build/web` on `http://localhost:8085`.
+
+### Verification
+- `flutter analyze`: **No issues found**.
+- `flutter build web --release`: **Built `flutter_ui/build/web` cleanly**.
+
 ## [Milestone 18] - 2026-12-01: Module 3 — Safe SLAM-to-AMCL Handover & Mode Orchestrator
 
 ### Added & Modified Files

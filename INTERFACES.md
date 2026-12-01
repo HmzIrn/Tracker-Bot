@@ -138,6 +138,12 @@ The app starts `yolo_node` with the bare command, no arguments and no stdin. Mod
 - `/orchestrator_cmd` (`std_msgs/msg/String`): `remap` | `save_and_switch` | `stop`.
 - Handover stops robot motion, captures final SLAM pose, validates saved map, terminates `slam_toolbox` cleanly before launching `map_server` + `amcl`, and waits for `/localization_ready == true`.
 
+### Module 4 Finalized Flutter UI (`flutter_ui/`) [code, verified]
+- Connects to `rosbridge_websocket` (`ws://localhost:9090`).
+- Subscribes to `/map`, `/amcl_pose`, `/odom`, `/scan`, `/planned_path`, `/smoothed_path`, `/goal_pose`, `/orchestrator_state`, `/localization_state`, `/localization_ready`, `/localization_error`, `/exploration_status`, `/nav_status`, `/person_activity`, and compressed camera streams (`/yolo/annotated/compressed`, `/yolo/corner/annotated/compressed`, `/tb3_camera/image_raw/compressed`).
+- Publishes `/orchestrator_cmd` (`remap`, `save_and_switch`, `stop`), `/exploration_cmd` (`pause`, `resume`), `/stop_robot`, `/goal_pose` (gated on localization/mapping readiness), and stamped `/initialpose`.
+- `robot_mapping.launch.py` launches `tb3_cam_compress` (`image_transport republish`) when `rosbridge:=true` to provide `/tb3_camera/image_raw/compressed`.
+
 `surveillance_sim/launch/robot_mapping.launch.py` provides standalone spawn + `tb3_bridge` + `slam_toolbox` + `rviz2` (`spawn_robot:=true`, `slam:=true`, `rviz:=true`, `use_sim_time:=true`) for attaching to an already-running `surveillance_world` without starting a second Gazebo or `/clock` bridge.
 
 The launch file does not set `ROS_DOMAIN_ID`. Use the same domain for Gazebo bridges, perception, map, robot, and ROS Bridge processes. [code]
