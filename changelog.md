@@ -2,6 +2,20 @@
 
 All notable changes and verification outcomes are documented in this file.
 
+## [Milestone 21] - 2026-12-02: Compiled New Windows Desktop EXE (`surveillance_app.exe`) with WSL2 Launcher
+
+### Added & Modified Files
+- **`flutter_ui/lib/wsl_launcher.dart`, `wsl_launcher_io.dart`, `wsl_launcher_stub.dart`, & `main.dart`**:
+  - Added native Windows Desktop WSL2 process launcher (`Launch Full AMCL + YOLO (WSL)`, `Launch Auto-Map Stack (WSL)`, `Stop WSL Stack`, plus live WSL log output) inside the `Launcher` tab when running as a Windows `.exe`, while preserving full Web compatibility via conditional imports.
+- **`gui/surveillance_app.exe` (and `gui_legacy/` backup)**:
+  - Compiled `flutter build windows --release` (`Visual Studio Build Tools 2026 18.12.1`) and deployed the new release bundle to `Surveillance_Tracker_Bot/gui/`.
+
+### Verification
+- `flutter analyze`: **No issues found**; `flutter test`: **1 passed**.
+- `flutter build windows --release`: **Built `surveillance_app.exe`**.
+- `flutter build web --release`: **Built `build/web`**.
+- Startup smoke test on `gui/surveillance_app.exe`: **`Running=True Responding=True`**.
+
 ## [Milestone 20] - 2026-12-02: Auto-Mapping Speed, Wall Clearance & Unstuck Recovery
 
 ### Improved & Fixed

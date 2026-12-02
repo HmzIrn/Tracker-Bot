@@ -7,6 +7,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'wsl_launcher.dart';
+
 void main() {
   runApp(const SurveillanceApp());
 }
@@ -61,6 +63,8 @@ class _DashboardPageState extends State<DashboardPage> {
   String _navStatus = 'idle';
   String _personActivity = 'None';
   final List<String> _activityLog = [];
+  final WslLauncher _wsl = WslLauncher();
+  String _wslLog = '';
 
   // Live OccupancyGrid
   ui.Image? _mapImage;
@@ -105,6 +109,9 @@ class _DashboardPageState extends State<DashboardPage> {
 
   @override
   void dispose() {
+    if (_wsl.isRunning) {
+      _wsl.stopAll();
+    }
     _wsSub?.cancel();
     _channel?.sink.close();
     _urlCtrl.dispose();
@@ -643,6 +650,75 @@ class _DashboardPageState extends State<DashboardPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (_wsl.isSupported) ...[
+          const Text('Windows EXE — WSL2 Stack Launcher',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              FilledButton.icon(
+                onPressed: () async {
+                  final msg = await _wsl.startMode('full', onLog: (s) {
+                    if (!mounted) return;
+                    setState(() {
+                      _wslLog = ('$_wslLog$s');
+                      if (_wslLog.length > 2500) {
+                        _wslLog = _wslLog.substring(_wslLog.length - 2500);
+                      }
+                    });
+                  });
+                  if (mounted) setState(() => _wslLog = '$msg\n$_wslLog');
+                },
+                icon: const Icon(Icons.rocket_launch),
+                label: const Text('Launch Full AMCL + YOLO (WSL)'),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: () async {
+                  final msg = await _wsl.startMode('auto', onLog: (s) {
+                    if (!mounted) return;
+                    setState(() {
+                      _wslLog = ('$_wslLog$s');
+                      if (_wslLog.length > 2500) {
+                        _wslLog = _wslLog.substring(_wslLog.length - 2500);
+                      }
+                    });
+                  });
+                  if (mounted) setState(() => _wslLog = '$msg\n$_wslLog');
+                },
+                icon: const Icon(Icons.auto_mode),
+                label: const Text('Launch Auto-Map Stack (WSL)'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final msg = await _wsl.stopAll();
+                  if (mounted) setState(() => _wslLog = '$_wslLog\n$msg\n');
+                },
+                icon: const Icon(Icons.power_settings_new),
+                label: const Text('Stop WSL Stack'),
+              ),
+            ],
+          ),
+          if (_wslLog.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              height: 110,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: SingleChildScrollView(
+                reverse: true,
+                child: Text(_wslLog,
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
+              ),
+            ),
+          ],
+          const Divider(height: 28),
+        ],
         const Text('Auto-Mapping & Mode Orchestration',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         const SizedBox(height: 12),
