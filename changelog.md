@@ -2,6 +2,21 @@
 
 All notable changes and verification outcomes are documented in this file.
 
+## [Milestone 22] - 2026-12-02: Upgraded Original `hamzamudassir/Flutter-App` EXE (`gui/surveillance_app.exe`)
+
+### Added & Modified Files
+- **`Project/Flutter-App` (`hamzamudassir/Flutter-App` `main` `18bb35b`)**:
+  - Added `auto_map` Launcher card (`ros2 run custom_navigation auto_map_manager`) with mutual exclusion against `localization` / `custom_nav` in `wsl_service.dart`.
+  - Updated `ros_processes.dart` (`localization` uses `amcl_params.yaml`, `custom_nav` passes `map_yaml:="$map" nav_mode:=localize`), `topics.dart` & `ros_drive_screen.dart` (`geometry_msgs/msg/Twist` for Jazzy `tb3_bridge.yaml`), and `app_config.dart` (`mappingMode`, `outputMapPrefix`, `autoExploreFirstRun`).
+  - Updated `map_data.dart` & `ros_map_screen.dart` to subscribe to `/localization_state`, `/localization_ready`, `/localization_error`, `/orchestrator_state`, `/exploration_status`, stamp `/initialpose` and `/goal_pose`, gate goal dispatch on readiness (`canSendGoal`), and expose `Auto-Map`, `Save & AMCL`, `Pause`/`Resume`, and `Stop` controls in the Map side panel.
+- **`Surveillance_Tracker_Bot/gui/surveillance_app.exe`**:
+  - Compiled `flutter build windows --release` from `Flutter-App` (`110.1s`) and deployed to `Surveillance_Tracker_Bot/gui/`.
+
+### Verification
+- `Flutter-App` `flutter analyze`: **No issues found**; `flutter test`: **106 passed**.
+- `Flutter-App` `flutter build windows --release`: **Built `surveillance_app.exe`**; smoke test: **`Running=True Responding=True`**.
+- Pushed `Flutter-App` (`497ee8b..18bb35b`) to `hamzamudassir/Flutter-App`.
+
 ## [Milestone 21] - 2026-12-02: Compiled New Windows Desktop EXE (`surveillance_app.exe`) with WSL2 Launcher
 
 ### Added & Modified Files
