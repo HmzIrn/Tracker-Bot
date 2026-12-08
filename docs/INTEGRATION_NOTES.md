@@ -159,3 +159,8 @@ The workspace-root `yolov8n.pt` present before D1 was preserved: it was not crea
 | C1 cleanup | `colcon build --symlink-install` passed | `pytest -q`: 68 passed |
 | C1b activity publisher | `colcon build --symlink-install` passed | Focused activity tests: 5 passed; full `pytest -q`: 78 passed |
 | D1 live verification | `colcon build --symlink-install` passed | `pytest -q`: 78 passed |
+
+
+## Current dashboard and workspace paths (2026-12-08)
+
+This remains an experiment record. Active dashboard: D:\surveillance_app; ROS source: D:\Yolo_detection\Tracker-Bot. Runtime workspace: Ubuntu-24.04 WSL at ~/wahab_ros_work, with source links into /mnt/d/Yolo_detection/Tracker-Bot/src. Existing map: ~/maps/sim_world.yaml; output prefix: ~/maps/auto_map. See ../INTERFACES.md for the contract and D:\surveillance_app\AMCL_AND_AUTOMATIC_MAPPING_PLAN.md for manual checks. End-to-end handover/path-following are not signed off until those checks run.

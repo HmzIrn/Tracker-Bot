@@ -32,6 +32,7 @@ def generate_launch_description():
     rviz_config = LaunchConfiguration('rviz_config')
     map_yaml = LaunchConfiguration('map')
     controller_mode = LaunchConfiguration('controller_mode')
+    camera_compression = LaunchConfiguration('camera_compression')
 
     x_pose = LaunchConfiguration('x_pose')
     y_pose = LaunchConfiguration('y_pose')
@@ -193,7 +194,7 @@ def generate_launch_description():
             ('in', '/tb3_camera/image_raw'),
             ('out/compressed', '/tb3_camera/image_raw/compressed'),
         ],
-        condition=IfCondition(LaunchConfiguration('rosbridge')),
+        condition=IfCondition(camera_compression),
     )
 
     legacy_cam_compress_node = Node(
@@ -210,7 +211,7 @@ def generate_launch_description():
             ('in', '/tb3_camera/image_raw'),
             ('out/compressed', '/camera/image_raw/compressed'),
         ],
-        condition=IfCondition(LaunchConfiguration('rosbridge')),
+        condition=IfCondition(camera_compression),
     )
 
     overhead_cam_compress_node = Node(
@@ -227,7 +228,7 @@ def generate_launch_description():
             ('in', '/surveillance_camera/image_raw'),
             ('out/compressed', '/surveillance_camera/image_raw/compressed'),
         ],
-        condition=IfCondition(LaunchConfiguration('rosbridge')),
+        condition=IfCondition(camera_compression),
     )
 
     corner_cam_compress_node = Node(
@@ -244,7 +245,7 @@ def generate_launch_description():
             ('in', '/corner_camera/image_raw'),
             ('out/compressed', '/corner_camera/image_raw/compressed'),
         ],
-        condition=IfCondition(LaunchConfiguration('rosbridge')),
+        condition=IfCondition(camera_compression),
     )
 
     return LaunchDescription([
@@ -370,6 +371,11 @@ def generate_launch_description():
             'controller_mode',
             default_value='hybrid',
             description='Path-following controller mode: hybrid or mpc.',
+        ),
+        DeclareLaunchArgument(
+            'camera_compression',
+            default_value='true',
+            description='Start robot, overhead, and corner camera compression relays.',
         ),
         DeclareLaunchArgument(
             'rosbridge',

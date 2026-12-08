@@ -1,6 +1,19 @@
 # Changelog
 
-All notable changes and verification outcomes are documented in this file.
+All notable changes and verification outcomes are documented in this file. Entries below are historical snapshots; the 2026-12-08 integration update records the current topology.
+
+## [Integration update] - 2026-12-08: Dashboard AMCL/SLAM orchestration
+
+### Implemented
+- Active repositories: D:\surveillance_app and D:\Yolo_detection\Tracker-Bot. Runtime: Ubuntu-24.04, ROS Jazzy, domain 30, workspace ~/wahab_ros_work; source links point into /mnt/d/Yolo_detection/Tracker-Bot/src.
+- Dashboard launches auto_map_manager with configurable mode, existing map YAML, output prefix, and first-run exploration.
+- Valid map selects map_server + AMCL; otherwise auto mode can select SLAM + frontier exploration. Manager saves/validates and hands over after stopping mapping. Modes are mutually exclusive.
+- custom_navigation includes A*, smoothing, controller, localization gate, frontier explorer, and orchestrator. Separate AMCL/Custom Nav entries are hidden as manager-owned children.
+- Gazebo camera compression is independent of optional in-world rosbridge. Dashboard bridge is ws://localhost:9090.
+- MapData observes orchestration/localization/exploration and sim time, gates goals on readiness, and stamps poses/goals with sim time when available.
+
+### Verification boundary
+Historical component checks remain in previous entries. Target-machine manual validation is still needed for exclusivity, exploration, save/reload, handover, AMCL pose, A* movement, and camera messages.
 
 ## [Milestone 22] - 2026-12-02: Upgraded Original `hamzamudassir/Flutter-App` EXE (`gui/surveillance_app.exe`)
 

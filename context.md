@@ -1,11 +1,26 @@
 # Project Context: Surveillance Tracker Bot (Merged)
 
+## Historical merged-checkout notes (not the current dashboard runbook)
+
 ## Overview
 
 This is the **merged `Surveillance_Tracker_Bot`** project, combining:
 1. **`Tracker-Bot`** — ROS 2 Jazzy + Gazebo Harmonic simulation with TurtleBot3 Waffle, SLAM, YOLO perception
 2. **`IoT Project Hamza`** — Pre-built Flutter Windows desktop GUI dashboard with ROS 2 launcher cards
 3. **Custom Navigation** — A* path planning, spline smoothing, Pure-Pursuit/PID/MPC path following
+
+## Current active repositories and runtime
+
+- Dashboard: D:\surveillance_app (Flutter source).
+- ROS packages: D:\Yolo_detection\Tracker-Bot (this repository).
+- Separate friend flutter_app attempt: not deployed.
+- Runtime: WSL2 Ubuntu-24.04, ROS Jazzy, Gazebo Harmonic, Linux user hamza, ROS_DOMAIN_ID=30.
+- Workspace: ~/wahab_ros_work; not renamed. Overlay: ~/wahab_ros_work/install/setup.bash.
+- Generated dashboard scripts: ~/ros2_launcher/*.sh.
+- Source links: ~/wahab_ros_work/src/{surveillance_sim,custom_navigation,vision_perception} → /mnt/d/Yolo_detection/Tracker-Bot/src/<package>.
+- Existing map: ~/maps/sim_world.yaml; generated map prefix: ~/maps/auto_map. Bridge: ws://localhost:9090.
+
+Active dashboard starts auto_map_manager. A valid map selects AMCL; otherwise auto mode can select SLAM/frontier exploration. The manager saves/validates and hands over to AMCL. Never run AMCL and SLAM together. It owns custom navigation children including A*, smoothing, and control. Separate AMCL/Custom Nav buttons are hidden; A* remains implemented. Fresh-map handover, A* movement, and camera streams still need target-machine manual validation.
 
 ## Environment
 
@@ -56,9 +71,9 @@ Surveillance_Tracker_Bot/
 
 ## How the Flutter App Works (CRITICAL)
 
-The Flutter app (`surveillance_app.exe`) has **hardcoded launcher card commands** baked into `app.so`. It generates bash scripts in `~/ros2_launcher/` and runs them via WSL. **You cannot change these commands without recompiling the Flutter app** (no Flutter SDK available).
+Historical note: the old prebuilt GUI had hardcoded commands. The active dashboard source is D:\surveillance_app; process definitions and settings live in its Dart source. Do not use the old card list below as the current runbook.
 
-### App Launcher Card → Command Mapping
+### Historical prebuilt GUI command mapping (not the active dashboard)
 
 | Card | WSL Command |
 |:-----|:------------|
@@ -75,7 +90,7 @@ The Flutter app (`surveillance_app.exe`) has **hardcoded launcher card commands*
 
 ### The `turtlebot3_gazebo` Override (KEY FIX)
 
-The app's Gazebo card runs `ros2 launch turtlebot3_gazebo turtlebot3_world.launch.py`. Normally this launches the **stock TurtleBot3 world** (wrong world, no surveillance cameras, no actor).
+This describes an older executable. The active dashboard uses the configured surveillance_sim launch directly; see the current runtime section above.
 
 **Fix**: We override `turtlebot3_world.launch.py` inside `~/wahab_ros_work/src/turtlebot3_simulations/turtlebot3_gazebo/launch/` so it redirects to our `surveillance_sim surveillance_world.launch.py` with `robot:=true bridge_clock:=true`. Because `~/wahab_ros_work` is a ROS 2 overlay workspace, our version takes priority over `/opt/ros/jazzy/`.
 
@@ -152,8 +167,8 @@ wsl -d Ubuntu-24.04 -- bash -l scripts/install_nav_to_wsl.sh
 This syncs all 3 ROS packages + maps + the turtlebot3_gazebo override into `~/wahab_ros_work` and rebuilds.
 
 ### Running the project:
-1. Double-click `gui/surveillance_app.exe`
-2. Click cards in order: **Gazebo** → **ROSBridge** → **Localization** → **Custom Nav** → **Cam Compress** → **YOLO**
+1. Run the active dashboard from D:\surveillance_app.
+2. Start its managed stack; auto_map_manager owns localization and navigation children.
 3. Optional: **RViz** for map visualization, **DB API** / **AI Server** for backend features
 
 ### Manual ROS 2 commands (in WSL):
@@ -186,7 +201,7 @@ cd ~/wahab_ros_work && colcon build --symlink-install && pytest -q
 
 ## Known Limitations
 
-0. **Flutter UI (`../flutter_ui/`)**: Finalized source (`lib/main.dart`) with Auto-Mapping (`Start Auto-Map (SLAM)`, `Save Map & Switch to AMCL`, `Pause`/`Resume`, `STOP`), live `/map` OccupancyGrid, `/amcl_pose` + `/scan` + `/planned_path` + `/smoothed_path`, goal-gating, stamped `/initialpose`, and 3 live camera feeds. Compiled Web release at `../flutter_ui/build/web` (`.\launch_project.ps1 -Mode web`). Windows `.exe` requires Visual Studio C++ (`flutter build windows --release`).
+0. **Nested flutter_ui reference**: this is an older UI and is not the active dashboard. Use `D:\\surveillance_app` for the maintained Flutter source, current settings, and WSL process manager.
 
 1. **Cannot recompile app.so** — no Flutter SDK on Windows. Must work with hardcoded commands.
 2. **CPU-only inference** — PyTorch CUDA 13.0 vs WSL driver 12.5 mismatch

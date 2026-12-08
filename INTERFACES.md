@@ -12,6 +12,14 @@ This is the stable integration reference. [docs/INTEGRATION_NOTES.md](docs/INTEG
 
 Evidence labels: **[code]** means source/config/SDF; **[verified]** means observed in a recorded check; **[per Flutter contract]** is an external app requirement; **[unverified, owner]** needs confirmation from the named integration owner. D1 used the one allowed live simulation; no second simulation is implied below.
 
+## Active dashboard integration status (2026-12-08)
+
+This status supersedes the older separate-card deployment instructions below. Active dashboard: D:\surveillance_app. ROS source: D:\Yolo_detection\Tracker-Bot. Runtime: Ubuntu-24.04 / ROS Jazzy, domain 30, WSL workspace ~/wahab_ros_work. Source links under ~/wahab_ros_work/src point to /mnt/d/Yolo_detection/Tracker-Bot/src/<package>; overlay setup is ~/wahab_ros_work/install/setup.bash.
+
+Dashboard starts auto_map_manager. A valid map selects map_server + AMCL; otherwise auto mode can start SLAM and frontier exploration. It saves/validates maps and hands over after stopping SLAM. Never run AMCL and SLAM together. Manager owns custom navigation children, including A* planner. Separate launcher entries are hidden, not removed. Existing map: ~/maps/sim_world.yaml; output prefix: ~/maps/auto_map. Camera compression relays launch with Gazebo independently of optional in-world rosbridge; dashboard bridge is ws://localhost:9090.
+
+Components are implemented, but current end-to-end validation remains manual: mode exclusivity, explore/save/reload, handover, fresh AMCL, A* paths/movement, camera messages, and failures. See the dashboard acceptance checklist.
+
 ## Quick reference
 
 1. **Project:** `Surveillance_Sim`, ROS 2 Jazzy, Gazebo Harmonic, domain 30. [code]
@@ -378,15 +386,15 @@ source ~/.surveillance_sim.bash && export ROS_DOMAIN_ID=30 && python3 src/vision
 
 The helper publishes a 100x100 all-free map at 0.1 m/cell with origin `(-5,-5)`, `frame_id=map`, depth 1, reliable/transient-local QoS. It is test-only and does not represent a production map. [code, verified]
 
-### 3.4 Flutter dashboard test without a robot
+### 3.4 Historical isolated perception/UI tests (not the active robot runbook)
 
-1. Select the app's Gazebo card with package `surveillance_sim` and launch file `surveillance_world.launch.py`; use `headless:=true` for a no-GUI smoke test and `bridge_clock:=true` if the app/test nodes use ROS sim time. [code, per Flutter contract]
-2. Start the `ROS Bridge`, `Camera Compress`, and `YOLO` cards. The app-contract start sequence is Gazebo, ROS Bridge, Camera Compress, then YOLO. [per Flutter contract]
-3. Start the Flutter app's location/navigation mock for the UI portions. It is not a ROS `/map` or TF provider; it does not validate goal placement or navigation against this world. [per Flutter contract]
+The following commands document earlier isolated tests. For the active workflow, use the app-managed Gazebo and AMCL / SLAM Auto Map processes described at the top of this file.
+
+
 4. To check `/goal_pose`, separately start `publish_test_map.py` before YOLO. The helper's all-free map only tests the perception goal path; it does not match obstacles or prove a production map. [code]
 5. Camera tab input is `/surveillance_camera/image_raw/compressed`. D1 saw the expected type and a publisher, but no output message or rate; do not sign off the Camera tab until a live message and `ros2 topic hz` are confirmed. [per Flutter contract, D1 verified type only]
 
-App card command lines below use standalone Option B. With Option A, replace `source ~/.surveillance_sim.bash` with `source ~/wahab_ros_work/install/setup.bash`. Every card also needs `ROS_DOMAIN_ID=30`.
+The remaining card command lines below are standalone package examples, not the active dashboard sequence. They use standalone Option B. With Option A, replace `source ~/.surveillance_sim.bash` with `source ~/wahab_ros_work/install/setup.bash`. Every card also needs `ROS_DOMAIN_ID=30`.
 
 | Launcher card | One-line command | Evidence |
 | :--- | :--- | :--- |
@@ -394,10 +402,10 @@ App card command lines below use standalone Option B. With Option A, replace `so
 | Camera Compress | `source ~/.surveillance_sim.bash && export ROS_DOMAIN_ID=30 && ros2 run image_transport republish raw in:=/surveillance_camera/image_raw out/compressed:=/surveillance_camera/image_raw/compressed` | [per Flutter contract; D1 found a publisher/type, but exact argv was not retained and messages/rate are unverified] |
 | ROS Bridge | `source ~/.surveillance_sim.bash && export ROS_DOMAIN_ID=30 && ros2 launch rosbridge_server rosbridge_websocket_launch.xml` | [unverified, Flutter owner; app card/package command is external to this repository] |
 | YOLO | `source ~/.surveillance_sim.bash && export ROS_DOMAIN_ID=30 && ros2 run vision_perception yolo_node` | [code, verified] |
-| AMCL Localization | `unverified: robot-owned package, launch file, map path, and parameters` | [unverified, robot/navigation owner] |
-| Custom Navigation | `unverified: robot/app-owned package, launch file, and parameters` | [unverified, robot/navigation and Flutter owners] |
+| AMCL / SLAM Auto Map | `ros2 run custom_navigation auto_map_manager ...` | [active dashboard process] |
+| Custom Navigation | manager-owned child: `custom_navigation custom_nav.launch.py` | [active dashboard orchestration] |
 
-The Camera Compress line is an unverified candidate invocation; D1 started `image_transport republish` and found the expected publisher/type, but its exact argv was not retained and no output message was confirmed. Validate the card's exact command before relying on it. The ROS Bridge, AMCL, and Custom Navigation command rows must be replaced or confirmed against the actual app/robot Launcher configuration; this repository cannot validate external card commands.
+The standalone card table above is historical. The active dashboard starts rosbridge and auto_map_manager; Gazebo owns camera compression relays, and the manager owns AMCL/custom-navigation children.
 
 ### 3.5 Combined robot/world launch
 
@@ -516,3 +524,8 @@ Detailed experiments, pre-C1b activity-rate history, D1 goal coordinates, and re
 ## Change control
 
 Any change to topic names/types, QoS, message semantics, coordinate conventions, launch arguments, defaults, or ownership requires updating this file in the same change. Keep measurements and history in [docs/INTEGRATION_NOTES.md](docs/INTEGRATION_NOTES.md) and implementation checkpoints in [changelog.md](changelog.md).
+
+
+## Current dashboard runtime paths
+
+The active app source is D:\surveillance_app. WSL package source links point from ~/wahab_ros_work/src/{surveillance_sim,custom_navigation,vision_perception} to /mnt/d/Yolo_detection/Tracker-Bot/src/<package>. Build in ~/wahab_ros_work with colcon build --symlink-install and source install/setup.bash. Settings defaults are map ~/maps/sim_world.yaml, output ~/maps/auto_map, mode auto. Older standalone deployment/card instructions above are retained as history; they are not the active app sequence.

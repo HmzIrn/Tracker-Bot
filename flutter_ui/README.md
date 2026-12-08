@@ -1,4 +1,4 @@
-# surveillance_app
+> **Repository note (2026-12-08):** This nested flutter_ui folder is an older/reference UI, not the active dashboard. Active Flutter source is D:\surveillance_app; current orchestration and ROS contract are documented there and in root INTERFACES.md. Do not use this template README as the current runbook.\n>\n# surveillance_app
 
 A new Flutter project.
 

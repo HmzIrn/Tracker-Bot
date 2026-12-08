@@ -113,6 +113,7 @@ def generate_launch_description():
             'approach_standoff_m': LaunchConfiguration('approach_standoff_m'),
             'controller_mode': LaunchConfiguration('controller_mode'),
             'rosbridge': LaunchConfiguration('rosbridge'),
+            'camera_compression': LaunchConfiguration('camera_compression'),
             'x_pose': LaunchConfiguration('x_pose'),
             'y_pose': LaunchConfiguration('y_pose'),
             'z_pose': LaunchConfiguration('z_pose'),
@@ -226,6 +227,11 @@ def generate_launch_description():
             'controller_mode',
             default_value='hybrid',
             description='Controller mode for tb3_mpc_controller: hybrid or mpc.'
+        ),
+        DeclareLaunchArgument(
+            'camera_compression',
+            default_value='true',
+            description='Start image compression relays without starting another rosbridge server.',
         ),
         DeclareLaunchArgument(
             'rosbridge',
