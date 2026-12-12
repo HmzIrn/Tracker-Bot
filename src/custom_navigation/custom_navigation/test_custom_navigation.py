@@ -175,7 +175,10 @@ def test_localization_gate_state_machine():
     )
     assert state == "localized" and ready and not seed and err == ""
 
-    state, ready, err, _ = gate.evaluate(
+    # Stale AMCL before initial localization -> awaiting_initial_pose
+    gate_pre = LocalizationGateCore(nav_mode="localize", amcl_freshness_sec=3.0)
+    gate_pre.initial_pose_sent = True
+    state, ready, err, seed = gate_pre.evaluate(
         ReadinessSnapshot(
             map_valid=True,
             has_map=True,
@@ -186,7 +189,21 @@ def test_localization_gate_state_machine():
             amcl_age_sec=5.5,
         )
     )
-    assert state == "awaiting_initial_pose" and not ready and "stale" in err
+    assert state == "awaiting_initial_pose" and not ready and not seed and "stale" in err
+
+    # Stationary after localization (e.g. waiting for Pi 3 UART) must stay localized without re-seeding
+    state, ready, err, seed = gate.evaluate(
+        ReadinessSnapshot(
+            map_valid=True,
+            has_map=True,
+            has_scan=True,
+            has_odom=True,
+            has_odom_tf=True,
+            has_map_odom_tf=True,
+            amcl_age_sec=5.5,
+        )
+    )
+    assert state == "localized" and ready and not seed and err == ""
 
 
 def test_frontier_explorer_finds_reachable_clusters_and_respects_blacklist():
@@ -223,3 +240,140 @@ def test_orchestrator_mode_selection(tmp_path):
     assert choose_initial_mode("auto", sim_yaml, auto_explore_first_run=True)[0] == "localize"
     assert choose_initial_mode("auto", missing_yaml, auto_explore_first_run=True)[0] == "slam"
     assert choose_initial_mode("auto", missing_yaml, auto_explore_first_run=False)[0] == "failed"
+
+
+def test_pil_uart_roundtrip_with_persistent_pi_listener(tmp_path):
+    import os
+    import shutil
+    import subprocess
+    import sys
+    import termios
+    import tty
+
+    from custom_navigation.pil_uart_client import PilUartClient, occupancy_grid_to_map_files
+
+    pi_src_dir = (
+        REPO_ROOT / "pi_worker"
+        if (REPO_ROOT / "pi_worker" / "main.py").is_file()
+        else REPO_ROOT.parent / "pi"
+    )
+    assert (pi_src_dir / "main.py").is_file(), f"Missing {pi_src_dir / 'main.py'}"
+
+    pi_work = tmp_path / "pi_work"
+    pi_work.mkdir()
+    for fname in ("main.py", "map_loader.py", "path_finder.py", "path_smoother.py"):
+        shutil.copy2(pi_src_dir / fname, pi_work / fname)
+
+    occ = _load_pgm(SIM_WORLD_PGM)
+    yaml_bytes, pgm_bytes = occupancy_grid_to_map_files(
+        occ.ravel().tolist(),
+        width=occ.shape[1],
+        height=occ.shape[0],
+        resolution=0.05,
+        origin_x=-8.5,
+        origin_y=-8.5,
+        occupied_thresh=50,
+    )
+
+    master_fd, slave_fd = os.openpty()
+    # Configure raw PTY mode so binary UARTP1 framing bytes are not mangled by line discipline
+    for fd in (master_fd, slave_fd):
+        tty.setraw(fd)
+        attrs = termios.tcgetattr(fd)
+        attrs[3] &= ~(termios.ECHO)
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    slave_path = os.ttyname(slave_fd)
+
+    # Wrap master_fd as a serial-like stream for PilUartClient
+    class PtySerial:
+        def __init__(self, fd: int) -> None:
+            self.fd = fd
+            self.is_open = True
+
+        def write(self, data: bytes) -> int:
+            return os.write(self.fd, data)
+
+        def read(self, n: int) -> bytes:
+            import select
+            r, _, _ = select.select([self.fd], [], [], 30.0)
+            if not r:
+                return b""
+            return os.read(self.fd, n)
+
+        def flush(self) -> None:
+            pass
+
+        def reset_input_buffer(self) -> None:
+            pass
+
+        def reset_output_buffer(self) -> None:
+            pass
+
+        def close(self) -> None:
+            if self.is_open:
+                self.is_open = False
+                os.close(self.fd)
+
+    proc = subprocess.Popen(
+        [sys.executable, "-u", str(pi_work / "main.py"), "--uart-listen", "--uart-port", slave_path],
+        cwd=str(pi_work),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        # Wait for pi/main.py to open the serial port and finish reset_input_buffer()
+        assert proc.stdout is not None
+        ready_line = proc.stdout.readline()
+        assert "Listening" in ready_line, f"Pi listener failed to start: {ready_line}"
+
+        out_extract = tmp_path / "laptop_out"
+        client = PilUartClient(
+            port="pty",
+            output_dir=str(out_extract),
+            timeout_sec=30.0,
+            chunk_delay=0.0,
+            cache_map=True,
+        )
+        client._serial = PtySerial(master_fd)
+
+        # Request 1: sends map files + command, Pi runs A* + spline + plot, returns output.tar.gz
+        res1 = client.plan_over_uart(yaml_bytes, pgm_bytes, (6.2, 6.0), (0.5, 0.5))
+        assert res1.map_sent is True
+        assert len(res1.waypoints_xy) >= 2
+        assert len(res1.trajectory_xyyaw) == 200
+        assert (out_extract / "output" / "astar_path.png").is_file()
+        assert (out_extract / "output" / "trajectory.csv").is_file()
+
+        # Request 2 on the SAME persistent Pi listener: skips re-sending unchanged map
+        res2 = client.plan_over_uart(yaml_bytes, pgm_bytes, (2.0, 1.5), (0.0, 0.0))
+        assert res2.map_sent is False
+        assert len(res2.waypoints_xy) >= 2
+        assert len(res2.trajectory_xyyaw) == 200
+
+        # Feed Pi's returned trajectory directly into laptop controller
+        ctrl = SmartPathControllerCore(controller_mode="hybrid", goal_tolerance=0.16)
+        ctrl.set_path(res2.trajectory_xyyaw)
+        x, y, yaw = 2.0, 1.5, 0.0
+        dt = 0.05
+        status = "following"
+        for _ in range(600):
+            v, w, status = ctrl.compute_velocity(x, y, yaw, dt=dt)
+            if status == "reached":
+                break
+            x += v * math.cos(yaw) * dt
+            y += v * math.sin(yaw) * dt
+            yaw = math.atan2(math.sin(yaw + w * dt), math.cos(yaw + w * dt))
+        assert status == "reached"
+        assert math.hypot(x - 0.0, y - 0.0) <= 0.25
+        client.close()
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        try:
+            os.close(slave_fd)
+        except OSError:
+            pass

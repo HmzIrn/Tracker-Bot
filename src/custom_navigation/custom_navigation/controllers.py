@@ -43,18 +43,21 @@ class SmartPathControllerCore:
         self.path: List[Tuple[float, float, float]] = []
         self.progress_idx: int = 0
         self.prev_heading_err: float = 0.0
+        self._aligning: bool = False
         self.prev_u = np.zeros(2, dtype=float)
 
     def set_path(self, path: List[Tuple[float, float, float]]) -> None:
         self.path = list(path)
         self.progress_idx = 0
         self.prev_heading_err = 0.0
+        self._aligning = False
         self.prev_u = np.zeros(2, dtype=float)
 
     def clear_path(self) -> None:
         self.path = []
         self.progress_idx = 0
         self.prev_heading_err = 0.0
+        self._aligning = False
         self.prev_u = np.zeros(2, dtype=float)
 
     def _update_closest_index(self, x: float, y: float) -> int:
@@ -146,12 +149,21 @@ class SmartPathControllerCore:
 
         angle_to_target = math.atan2(ly - y, lx - x)
         heading_err = normalize_angle(angle_to_target - yaw)
-        d_err = (heading_err - self.prev_heading_err) / max(dt, 1e-3)
+        d_err = normalize_angle(heading_err - self.prev_heading_err) / max(dt, 1e-3)
         self.prev_heading_err = heading_err
 
-        # Rotate in place first if sharply misaligned so robot doesn't sweep wide into walls
-        if abs(heading_err) > self.rotate_in_place_thresh:
-            w = max(-self.w_max, min(self.w_max, 1.5 * heading_err))
+        # Rotate in place with wide hysteresis and damped speed so Gazebo inertia
+        # never overshoots and ping-pongs back into rotate-in-place mode.
+        align_enter = max(self.rotate_in_place_thresh, 0.90)
+        align_exit = 0.18
+        if abs(heading_err) > align_enter:
+            self._aligning = True
+        elif abs(heading_err) <= align_exit:
+            self._aligning = False
+
+        if self._aligning:
+            align_w_cap = min(self.w_max, 0.75)
+            w = max(-align_w_cap, min(align_w_cap, 0.9 * heading_err))
             return 0.0, w, "following"
 
         if self.controller_mode == "mpc":

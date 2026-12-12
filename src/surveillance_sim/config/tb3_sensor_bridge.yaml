@@ -1,0 +1,22 @@
+# Non-critical high-bandwidth / high-rate robot sensor bridges isolated from tb3_bridge
+# so camera frame serialization or 200Hz IMU cannot delay /odom, /tf, /scan, or /cmd_vel.
+
+- topic_name: "imu"
+  ros_type_name: "sensor_msgs/msg/Imu"
+  gz_type_name: "gz.msgs.IMU"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/tb3_camera/image_raw"
+  gz_topic_name: "/tb3_camera/image_raw"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/tb3_camera/camera_info"
+  gz_topic_name: "/tb3_camera/camera_info"
+  ros_type_name: "sensor_msgs/msg/CameraInfo"
+  gz_type_name: "gz.msgs.CameraInfo"
+  direction: GZ_TO_ROS
+  lazy: true

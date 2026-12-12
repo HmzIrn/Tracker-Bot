@@ -7,8 +7,11 @@ from launch.actions import (
     AppendEnvironmentVariable,
     DeclareLaunchArgument,
     IncludeLaunchDescription,
+    RegisterEventHandler,
+    TimerAction,
 )
-from launch.conditions import IfCondition
+from launch.conditions import IfCondition, UnlessCondition
+from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, FindExecutable, LaunchConfiguration
 from launch_ros.actions import Node
@@ -79,7 +82,23 @@ def generate_launch_description():
                     surveillance_sim_share, 'config', 'tb3_bridge.yaml'
                 ),
                 'expand_gz_topic_names': True,
-                'use_sim_time': use_sim_time,
+            }
+        ],
+        output='screen',
+        condition=IfCondition(LaunchConfiguration('spawn_robot')),
+    )
+
+    tb3_sensor_bridge = Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        name='tb3_sensor_bridge',
+        namespace=namespace,
+        parameters=[
+            {
+                'config_file': os.path.join(
+                    surveillance_sim_share, 'config', 'tb3_sensor_bridge.yaml'
+                ),
+                'expand_gz_topic_names': True,
             }
         ],
         output='screen',
@@ -140,7 +159,7 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('rviz')),
     )
 
-    localization_launch = IncludeLaunchDescription(
+    localization_include = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(nav2_bringup_share, 'launch', 'localization_launch.py')
         ),
@@ -150,6 +169,21 @@ def generate_launch_description():
             'params_file': amcl_params_file,
         }.items(),
         condition=IfCondition(LaunchConfiguration('localization')),
+    )
+
+    # Wait until TurtleBot3 finishes spawning (create exits) before starting AMCL/map_server
+    # so Gazebo startup CPU spikes do not cause amcl/get_state lifecycle timeouts.
+    localization_launch = RegisterEventHandler(
+        OnProcessExit(
+            target_action=spawn_tb3,
+            on_exit=[localization_include],
+        )
+    )
+
+    localization_launch_nospawn = TimerAction(
+        period=2.0,
+        actions=[localization_include],
+        condition=UnlessCondition(LaunchConfiguration('spawn_robot')),
     )
 
     custom_nav_launch = IncludeLaunchDescription(
@@ -167,6 +201,10 @@ def generate_launch_description():
             'explore': LaunchConfiguration('explore'),
             'output_map_prefix': LaunchConfiguration('output_map_prefix'),
             'approach_standoff_m': LaunchConfiguration('approach_standoff_m'),
+            'pil': LaunchConfiguration('pil'),
+            'uart_port': LaunchConfiguration('uart_port'),
+            'uart_baud': LaunchConfiguration('uart_baud'),
+            'pil_output_dir': LaunchConfiguration('pil_output_dir'),
         }.items(),
         condition=IfCondition(LaunchConfiguration('nav')),
     )
@@ -373,6 +411,26 @@ def generate_launch_description():
             description='Path-following controller mode: hybrid or mpc.',
         ),
         DeclareLaunchArgument(
+            'pil',
+            default_value='true',
+            description='Run path planning/smoothing on Raspberry Pi 3 over UART (PIL).',
+        ),
+        DeclareLaunchArgument(
+            'uart_port',
+            default_value='/dev/ttyUSB0',
+            description='Laptop serial device for Pi 3 UART PIL.',
+        ),
+        DeclareLaunchArgument(
+            'uart_baud',
+            default_value='115200',
+            description='UART baud rate for Pi 3 PIL.',
+        ),
+        DeclareLaunchArgument(
+            'pil_output_dir',
+            default_value='~/pil_output',
+            description='Local directory where Pi 3 output/ archive is extracted.',
+        ),
+        DeclareLaunchArgument(
             'camera_compression',
             default_value='true',
             description='Start robot, overhead, and corner camera compression relays.',
@@ -386,9 +444,11 @@ def generate_launch_description():
         set_tb3_share_parent_path,
         robot_state_publisher,
         tb3_bridge,
+        tb3_sensor_bridge,
         spawn_tb3,
         slam_toolbox_launch,
         localization_launch,
+        localization_launch_nospawn,
         custom_nav_launch,
         rosbridge_node,
         tb3_cam_compress_node,

@@ -43,6 +43,7 @@ class LocalizationGateCore:
         self.error: str = ""
         self.ready: bool = False
         self.initial_pose_sent: bool = False
+        self.ever_localized: bool = False
         self.last_seed_mono: float = -1e9
 
     def evaluate(self, snap: ReadinessSnapshot) -> tuple[str, bool, str, bool]:
@@ -83,6 +84,15 @@ class LocalizationGateCore:
 
         amcl_fresh = snap.amcl_age_sec is not None and snap.amcl_age_sec <= self.amcl_freshness_sec
         if amcl_fresh and snap.has_map_odom_tf:
+            self.ever_localized = True
+            self.state = "localized"
+            self.ready = True
+            self.error = ""
+            return self.state, self.ready, self.error, False
+
+        # AMCL only publishes /amcl_pose when the robot moves (>= update_min_d / update_min_a).
+        # Once localized, keep ready=True while waiting on Pi UART or when stopped at goal.
+        if self.ever_localized and snap.has_map_odom_tf:
             self.state = "localized"
             self.ready = True
             self.error = ""
@@ -95,7 +105,7 @@ class LocalizationGateCore:
         else:
             self.error = "Waiting for fresh /amcl_pose and map->odom TF"
 
-        should_seed = not self.initial_pose_sent
+        should_seed = (not self.initial_pose_sent) and (not self.ever_localized)
         return self.state, self.ready, self.error, should_seed
 
 
@@ -110,6 +120,7 @@ class BringupGateNode(Node):
         self.declare_parameter("odom_frame", "odom")
         self.declare_parameter("base_frame", "base_footprint")
         self.declare_parameter("amcl_freshness_sec", 3.0)
+        self.declare_parameter("sensor_timeout_sec", 10.0)
         self.declare_parameter("auto_initial_pose", True)
         self.declare_parameter("initial_x", 6.2)
         self.declare_parameter("initial_y", 6.0)
@@ -120,6 +131,7 @@ class BringupGateNode(Node):
         self.map_frame = str(self.get_parameter("map_frame").value)
         self.odom_frame = str(self.get_parameter("odom_frame").value)
         self.base_frame = str(self.get_parameter("base_frame").value)
+        self.sensor_timeout_sec = float(self.get_parameter("sensor_timeout_sec").value)
         self.auto_initial_pose = bool(self.get_parameter("auto_initial_pose").value)
         self.initial_x = float(self.get_parameter("initial_x").value)
         self.initial_y = float(self.get_parameter("initial_y").value)
@@ -144,6 +156,18 @@ class BringupGateNode(Node):
         self.last_odom_mono: Optional[float] = None
         self.last_amcl_mono: Optional[float] = None
         self._last_published_state = ""
+        self._starting_loc_since: Optional[float] = None
+        self._last_lifecycle_retry_mono: float = -1e9
+        self._lifecycle_mgr_client = None
+        if self.nav_mode == "localize":
+            try:
+                from nav2_msgs.srv import ManageLifecycleNodes
+                self._lifecycle_mgr_client = self.create_client(
+                    ManageLifecycleNodes,
+                    "/lifecycle_manager_localization/manage_lifecycle_nodes",
+                )
+            except Exception:
+                self._lifecycle_mgr_client = None
 
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
@@ -207,8 +231,8 @@ class BringupGateNode(Node):
             map_valid=self.map_valid,
             map_error=self.map_error,
             has_map=self.has_map,
-            has_scan=self.last_scan_mono is not None and (now - self.last_scan_mono) < 3.0,
-            has_odom=self.last_odom_mono is not None and (now - self.last_odom_mono) < 3.0,
+            has_scan=self.last_scan_mono is not None and (now - self.last_scan_mono) < self.sensor_timeout_sec,
+            has_odom=self.last_odom_mono is not None and (now - self.last_odom_mono) < self.sensor_timeout_sec,
             has_odom_tf=self._has_tf(self.odom_frame, self.base_frame),
             has_map_odom_tf=self._has_tf(self.map_frame, self.odom_frame),
             amcl_age_sec=(now - self.last_amcl_mono) if self.last_amcl_mono is not None else None,
@@ -232,10 +256,34 @@ class BringupGateNode(Node):
         if state != self._last_published_state:
             self._last_published_state = state
             self.get_logger().info(f"Localization state -> {state} (ready={ready})")
+            self._starting_loc_since = now if state == "starting_localization" else None
 
-        # Re-seed /initialpose every 3.0s while awaiting AMCL activation so early publish isn't lost
+        # Retry lifecycle_manager STARTUP if AMCL/map_server hit a startup DDS timeout
+        if (
+            self.nav_mode == "localize"
+            and state == "starting_localization"
+            and self._lifecycle_mgr_client is not None
+            and self._starting_loc_since is not None
+            and (now - self._starting_loc_since) >= 5.0
+            and (now - self._last_lifecycle_retry_mono) >= 5.0
+        ):
+            self._last_lifecycle_retry_mono = now
+            if self._lifecycle_mgr_client.service_is_ready():
+                try:
+                    from nav2_msgs.srv import ManageLifecycleNodes
+                    req = ManageLifecycleNodes.Request()
+                    req.command = ManageLifecycleNodes.Request.STARTUP
+                    self._lifecycle_mgr_client.call_async(req)
+                    self.get_logger().warn(
+                        "Localization stuck in starting_localization; requested lifecycle_manager STARTUP retry."
+                    )
+                except Exception:
+                    pass
+
+        # Re-seed /initialpose every 3.0s only while awaiting first AMCL activation
         if (
             self.auto_initial_pose
+            and not self.core.ever_localized
             and state == "awaiting_initial_pose"
             and not should_seed
             and (now - self.core.last_seed_mono) >= 3.0

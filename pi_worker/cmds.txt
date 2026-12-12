@@ -1,0 +1,12 @@
+laptop:
+
+python3 uart_bridge.py \
+  --port /dev/ttyUSB0 \
+  --baud 115200 \
+  --dir /dir/of/new_maps \
+  --out-dir /dir/of/new_results \
+  --cmd "python3 main.py --start -7 -7 --goal 7 7"
+
+
+pi:
+python3 main.py --uart-listen --uart-port /dev/serial0 --uart-baud 115200

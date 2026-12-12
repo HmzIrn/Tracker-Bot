@@ -4,9 +4,10 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.conditions import IfCondition
+from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -25,6 +26,10 @@ def generate_launch_description():
     explore = LaunchConfiguration("explore")
     output_map_prefix = LaunchConfiguration("output_map_prefix")
     approach_standoff_m = LaunchConfiguration("approach_standoff_m")
+    pil = LaunchConfiguration("pil")
+    uart_port = LaunchConfiguration("uart_port")
+    uart_baud = LaunchConfiguration("uart_baud")
+    pil_output_dir = LaunchConfiguration("pil_output_dir")
 
     return LaunchDescription([
         DeclareLaunchArgument("use_sim_time", default_value="true"),
@@ -39,6 +44,10 @@ def generate_launch_description():
         DeclareLaunchArgument("explore", default_value="false"),
         DeclareLaunchArgument("output_map_prefix", default_value="~/maps/auto_map"),
         DeclareLaunchArgument("approach_standoff_m", default_value="0.75"),
+        DeclareLaunchArgument("pil", default_value="true"),
+        DeclareLaunchArgument("uart_port", default_value="/dev/ttyUSB0"),
+        DeclareLaunchArgument("uart_baud", default_value="115200"),
+        DeclareLaunchArgument("pil_output_dir", default_value="~/pil_output"),
         Node(
             package="custom_navigation",
             executable="bringup_gate_node",
@@ -62,8 +71,12 @@ def generate_launch_description():
             parameters=[
                 default_params,
                 {
-                    "use_sim_time": use_sim_time,
-                    "approach_standoff_m": approach_standoff_m,
+                    "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
+                    "approach_standoff_m": ParameterValue(approach_standoff_m, value_type=float),
+                    "pil_enabled": ParameterValue(pil, value_type=bool),
+                    "uart_port": uart_port,
+                    "uart_baud": ParameterValue(uart_baud, value_type=int),
+                    "pil_output_dir": pil_output_dir,
                 },
             ],
         ),
@@ -83,6 +96,7 @@ def generate_launch_description():
             executable="smoother_node",
             name="smoother_node",
             output="screen",
+            condition=UnlessCondition(pil),
             parameters=[default_params, {"use_sim_time": use_sim_time}],
         ),
         Node(

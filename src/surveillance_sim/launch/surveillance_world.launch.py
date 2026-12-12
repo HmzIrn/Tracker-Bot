@@ -112,6 +112,10 @@ def generate_launch_description():
             'output_map_prefix': LaunchConfiguration('output_map_prefix'),
             'approach_standoff_m': LaunchConfiguration('approach_standoff_m'),
             'controller_mode': LaunchConfiguration('controller_mode'),
+            'pil': LaunchConfiguration('pil'),
+            'uart_port': LaunchConfiguration('uart_port'),
+            'uart_baud': LaunchConfiguration('uart_baud'),
+            'pil_output_dir': LaunchConfiguration('pil_output_dir'),
             'rosbridge': LaunchConfiguration('rosbridge'),
             'camera_compression': LaunchConfiguration('camera_compression'),
             'x_pose': LaunchConfiguration('x_pose'),
@@ -227,6 +231,26 @@ def generate_launch_description():
             'controller_mode',
             default_value='hybrid',
             description='Controller mode for tb3_mpc_controller: hybrid or mpc.'
+        ),
+        DeclareLaunchArgument(
+            'pil',
+            default_value='true',
+            description='Run path planning/smoothing on Raspberry Pi 3 over UART (PIL).'
+        ),
+        DeclareLaunchArgument(
+            'uart_port',
+            default_value='/dev/ttyUSB0',
+            description='Laptop serial device for Pi 3 UART PIL.'
+        ),
+        DeclareLaunchArgument(
+            'uart_baud',
+            default_value='115200',
+            description='UART baud rate for Pi 3 PIL.'
+        ),
+        DeclareLaunchArgument(
+            'pil_output_dir',
+            default_value='~/pil_output',
+            description='Local directory where Pi 3 output/ archive is extracted.'
         ),
         DeclareLaunchArgument(
             'camera_compression',

@@ -66,6 +66,7 @@ class SmartPathControllerNode(Node):
         self.odom_pose: Optional[Tuple[float, float, float]] = None
         self.min_front_scan_m: Optional[float] = None
         self.last_status: str = "idle"
+        self._last_tick_sim_sec: Optional[float] = None
 
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
@@ -129,6 +130,7 @@ class SmartPathControllerNode(Node):
             return
         pts = [pose_to_xyyaw(p.pose) for p in msg.poses]
         self.core.set_path(pts)
+        self._last_tick_sim_sec = None
         self._publish_status("following")
         self.get_logger().info(f"Tracking new /smoothed_path ({len(pts)} points).")
 
@@ -144,11 +146,21 @@ class SmartPathControllerNode(Node):
             return tf_pose
         if self.amcl_pose is not None:
             return self.amcl_pose
-        return self.odom_pose
+        return self.odom_pose if self.map_frame == "odom" else None
 
     def _control_tick(self) -> None:
         if not self.core.path:
             return
+
+        now_sec = self.get_clock().now().nanoseconds * 1e-9
+        tick_dt = self.dt
+        if now_sec > 0.0:
+            if self._last_tick_sim_sec is not None:
+                elapsed = now_sec - self._last_tick_sim_sec
+                if elapsed < 0.5 * self.dt:
+                    return
+                tick_dt = max(self.dt, min(0.25, elapsed))
+            self._last_tick_sim_sec = now_sec
 
         pose = self._current_pose()
         if pose is None:
@@ -160,7 +172,7 @@ class SmartPathControllerNode(Node):
             x,
             y,
             yaw,
-            dt=self.dt,
+            dt=tick_dt,
             min_front_scan_m=self.min_front_scan_m if self.use_scan_shield else None,
             emergency_stop_m=self.emergency_stop_m,
         )
